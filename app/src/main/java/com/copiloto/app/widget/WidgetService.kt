@@ -53,7 +53,13 @@ class WidgetService : Service() {
         private const val CHANNEL = "ride"
     }
 
-    private val gold = Color.rgb(212, 175, 55)
+    // Flat palette: graphite surface, gold only for play + progress, blue only for likely rain.
+    private val gold = Color.parseColor("#E3B341")
+    private val surface = Color.parseColor("#1C1D21")
+    private val raised = Color.parseColor("#2A2B31")
+    private val ink = Color.parseColor("#F2F2F4")
+    private val dim = Color.parseColor("#9A9BA3")
+    private val rainBlue = Color.parseColor("#6BB0FF")
     private val ui = Handler(Looper.getMainLooper())
     private lateinit var wm: WindowManager
     private var root: FrameLayout? = null
@@ -71,7 +77,11 @@ class WidgetService : Service() {
     private val subtitles = mutableListOf<TextView>()
     private val playButtons = mutableListOf<ImageView>()
     private lateinit var pillTemp: TextView
-    private lateinit var nowLine: TextView
+    private lateinit var nowLine: LinearLayout
+    private lateinit var wxIcon: ImageView
+    private lateinit var wxDesc: TextView
+    private lateinit var rainIcon: ImageView
+    private lateinit var rainText: TextView
     private lateinit var hoursRow: LinearLayout
     private lateinit var pillProgress: ProgressLine
     private var lastArt: Bitmap? = null
@@ -166,18 +176,12 @@ class WidgetService : Service() {
         loadWeather()
     }
 
-    /** Blurred, tinted window background with the widget's rounded shape. */
+    /** Flat graphite window background with the widget's rounded shape. */
     private fun applyGlass(radius: Int) {
         val win = dialog?.window ?: return
-        val blur = Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
-        win.setBackgroundDrawable(GradientDrawable().apply {
-            cornerRadius = dp(radius).toFloat()
-            setColor(Color.argb(if (blur) 120 else 208, 26, 26, 32))
-        })
-        if (Build.VERSION.SDK_INT >= 31) win.setBackgroundBlurRadius(if (blur) dp(26) else 0)
+        win.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setColor(surface) })
     }
 
-    /** Expanding unfolds the weather below the song row; near the bottom the widget moves up to fit. */
     private fun setExpanded(expand: Boolean) {
         details.visibility = if (expand) View.VISIBLE else View.GONE
         relayout()
@@ -185,9 +189,9 @@ class WidgetService : Service() {
 
     private fun arrange() {
         details.removeAllViews()
-        (divider.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
+        (divider.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(12)
         listOf(divider, nowLine, hoursRow, foot).forEach { details.addView(it) }
-        details.setPadding(dp(2), dp(10), dp(2), 0)
+        details.setPadding(0, dp(12), 0, 0)
     }
 
     private fun usableHeight(): Int {
@@ -302,7 +306,7 @@ class WidgetService : Service() {
         val t = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = glass(16)
+            background = null
             layoutParams = FrameLayout.LayoutParams(-2, -2)
         }
         t.addView(art(44, 12))
@@ -312,22 +316,6 @@ class WidgetService : Service() {
 
     // ── Views ───────────────────────────────────────────────────────────────
 
-    /**
-     * Glass highlights drawn on top of the blurred window background (see applyGlass):
-     * a soft top sheen and a light rim.
-     */
-    private fun glass(radius: Int): android.graphics.drawable.Drawable {
-        val r = dp(radius).toFloat()
-        val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.argb(40, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(0, 255, 255, 255))).apply { cornerRadius = r }
-        val rim = GradientDrawable().apply {
-            cornerRadius = r
-            setColor(Color.TRANSPARENT)
-            setStroke(dp(1), Color.argb(70, 255, 255, 255))
-        }
-        return android.graphics.drawable.LayerDrawable(arrayOf(sheen, rim))
-    }
-
     private fun bg(color: Int, radius: Int, stroke: Boolean = false) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
         if (stroke) setStroke(dp(1), Color.argb(40, 255, 255, 255))
@@ -336,6 +324,7 @@ class WidgetService : Service() {
     private fun text(size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         textSize = size; setTextColor(color); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         if (bold) typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        fontFeatureSettings = "tnum"   // digits of equal width: temperatures don't jiggle
     }
 
     private fun icon(res: Int, sizeDp: Int, padDp: Int, tint: Int, background: GradientDrawable? = null, onClick: () -> Unit) =
@@ -349,7 +338,7 @@ class WidgetService : Service() {
 
     private fun art(sizeDp: Int, radius: Int) = ImageView(this).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
-        background = bg(Color.rgb(44, 44, 46), radius)
+        background = bg(raised, radius)
         clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(dp(sizeDp), dp(sizeDp))
         arts += this
@@ -361,15 +350,14 @@ class WidgetService : Service() {
         val width = minOf(resources.displayMetrics.widthPixels - dp(36), dp(360))
         box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = glass(24)
+            setPadding(dp(10), dp(10), dp(12), dp(10))
             layoutParams = FrameLayout.LayoutParams(width, -2)
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(art(72, 16))
+        row.addView(art(68, 14))
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
@@ -380,20 +368,37 @@ class WidgetService : Service() {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
         }
-        col.addView(text(15f, Color.WHITE, bold = true).apply {
+        col.addView(text(15f, ink, bold = true).apply {
             isSingleLine = true; ellipsize = TextUtils.TruncateAt.MARQUEE; marqueeRepeatLimit = -1; isSelected = true
         }.also { titles += it })
-        col.addView(text(12.5f, Color.argb(150, 255, 255, 255)).also { subtitles += it })
+        col.addView(text(13f, dim).also { subtitles += it })
         top.addView(col)
-        top.addView(icon(R.drawable.ic_play, 40, 9, Color.BLACK, bg(gold, 20)) { playPause() }.also { playButtons += it })
-        top.addView(icon(R.drawable.ic_next, 40, 8, Color.WHITE) { next() })
+        top.addView(icon(R.drawable.ic_play, 40, 10, surface, bg(gold, 12)) { playPause() }.also { playButtons += it })
+        top.addView(icon(R.drawable.ic_next, 40, 9, ink) { next() }.apply {
+            (layoutParams as LinearLayout.LayoutParams).marginStart = dp(2)
+        })
         right.addView(top)
         pillProgress = ProgressLine(this, 3f).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(7); bottomMargin = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(8); bottomMargin = dp(8) }
         }
         right.addView(pillProgress)
-        pillTemp = text(13.5f, Color.argb(220, 255, 255, 255)).apply { text = "Cargando clima…" }
-        right.addView(pillTemp)
+        // Weather summary: glyph, temperature, sky; rain chance pushed to the right.
+        val wx = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        wxIcon = ImageView(this).apply { layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)); setImageResource(R.drawable.wx_cloud) }
+        wx.addView(wxIcon)
+        pillTemp = text(14f, ink, bold = true).apply { text = "—"; setPadding(dp(6), 0, dp(6), 0) }
+        wx.addView(pillTemp)
+        wxDesc = text(13f, dim).apply { text = "Cargando clima"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        wx.addView(wxDesc)
+        rainIcon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_drop); setColorFilter(dim)
+            layoutParams = LinearLayout.LayoutParams(dp(12), dp(12)).apply { marginEnd = dp(3) }
+            visibility = View.GONE
+        }
+        wx.addView(rainIcon)
+        rainText = text(13f, dim)
+        wx.addView(rainText)
+        right.addView(wx)
         row.addView(right)
         box.addView(row)
         details = buildDetails().apply { visibility = View.GONE }
@@ -403,26 +408,42 @@ class WidgetService : Service() {
         return box
     }
 
-    /** Weather detail: feels-like, wind, today's range, then the next hours. */
+    private fun stat(label: String): Pair<View, TextView> {
+        val v = text(14f, ink, bold = true).apply { text = "—" }
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+            addView(text(11.5f, dim).apply { text = label })
+            addView(v)
+        }
+        return c to v
+    }
+
+    private val statValues = mutableListOf<TextView>()
+
+    /** Weather detail: four quick facts, then the next hours as plain columns. */
     private fun buildDetails(): LinearLayout {
         val d = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         divider = View(this).apply {
-            setBackgroundColor(Color.argb(30, 255, 255, 255))
+            setBackgroundColor(raised)
             layoutParams = LinearLayout.LayoutParams(-1, dp(1))
         }
-        nowLine = text(12.5f, Color.argb(170, 255, 255, 255)).apply { maxLines = 2; ellipsize = null }
-        hoursRow = LinearLayout(this).apply { setPadding(0, dp(8), 0, dp(8)) }
+        nowLine = LinearLayout(this).apply { setPadding(dp(2), dp(2), 0, 0) }
+        for (label in listOf("Sensación", "Viento", "Hoy", "Lluvia")) {
+            val (c, v) = stat(label); nowLine.addView(c); statValues += v
+        }
+        hoursRow = LinearLayout(this).apply { setPadding(0, dp(14), 0, dp(6)) }
         val foot = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         this.foot = foot
         foot.addView(TextView(this).apply {
-            text = "Actualizar"; textSize = 12f; setTextColor(Color.argb(150, 255, 255, 255))
-            setPadding(dp(4), dp(6), dp(12), dp(6))
-            setOnClickListener { pillTemp.text = "Actualizando…"; loadWeather() }
+            text = "Actualizar"; textSize = 12.5f; setTextColor(dim)
+            setPadding(dp(2), dp(8), dp(12), dp(2))
+            setOnClickListener { wxDesc.text = "Actualizando"; loadWeather() }
         })
         foot.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         foot.addView(TextView(this).apply {
-            text = "Cerrar widget"; textSize = 12f; setTextColor(Color.rgb(255, 105, 97))
-            setPadding(dp(12), dp(6), dp(4), dp(6))
+            text = "Cerrar widget"; textSize = 12.5f; setTextColor(dim)
+            setPadding(dp(12), dp(8), dp(2), dp(2))
             setOnClickListener { stopSelf() }
         })
         return d
@@ -553,28 +574,37 @@ class WidgetService : Service() {
         ui.postDelayed(weatherTick, 15 * 60_000L)
         Weather.load(this) { w ->
             if (w == null) {
-                pillTemp.text = "Sin datos de clima"
-                nowLine.text = "Sin conexión o sin ubicación. Tocá Actualizar para reintentar."
+                pillTemp.text = "—"
+                wxDesc.text = "Sin conexión o sin ubicación"
+                rainIcon.visibility = View.GONE; rainText.text = ""
                 return@load
             }
+            wxIcon.setImageResource(Weather.iconRes(w.code))
+            pillTemp.text = "${w.temp}°"
+            wxDesc.text = Weather.describe(w.code)
             val nextRain = w.hours.firstOrNull()?.rain
-            pillTemp.text = "${Weather.icon(w.code)}  ${w.temp}°  ${Weather.describe(w.code)}" +
-                (if (nextRain != null) "  ·  💧$nextRain%" else "")
-            nowLine.text = "Sensación ${w.feels}°  ·  Viento ${w.wind} km/h\nHoy ${w.min}° / ${w.max}°  ·  Lluvia ${w.rainToday}%"
+            rainIcon.visibility = if (nextRain != null) View.VISIBLE else View.GONE
+            val wet = (nextRain ?: 0) >= 50
+            rainIcon.setColorFilter(if (wet) rainBlue else dim)
+            rainText.setTextColor(if (wet) rainBlue else dim)
+            rainText.text = nextRain?.let { "$it%" } ?: ""
+            statValues[0].text = "${w.feels}°"
+            statValues[1].text = "${w.wind} km/h"
+            statValues[2].text = "${w.min}–${w.max}°"
+            statValues[3].text = "${w.rainToday}%"
             hoursRow.removeAllViews()
-            w.hours.forEachIndexed { i, h ->
+            w.hours.forEach { h ->
                 val cell = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    setPadding(0, dp(6), 0, dp(6))
-                    background = bg(Color.argb(18, 255, 255, 255), 10)
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { if (i < w.hours.lastIndex) marginEnd = dp(5) }
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
                 }
-                cell.addView(text(11f, Color.argb(150, 255, 255, 255)).apply { text = h.time; gravity = Gravity.CENTER })
-                cell.addView(text(15f, Color.WHITE).apply { text = Weather.icon(h.code); gravity = Gravity.CENTER })
-                cell.addView(text(13f, Color.WHITE, bold = true).apply { text = "${h.temp}°"; gravity = Gravity.CENTER })
-                cell.addView(text(10.5f, if (h.rain >= 50) Color.rgb(100, 170, 255) else Color.argb(120, 255, 255, 255)).apply {
-                    text = "💧${h.rain}%"; gravity = Gravity.CENTER
+                cell.addView(text(11.5f, dim).apply { text = h.time; gravity = Gravity.CENTER })
+                cell.addView(ImageView(this).apply {
+                    setImageResource(Weather.iconRes(h.code))
+                    layoutParams = LinearLayout.LayoutParams(dp(24), dp(24)).apply { topMargin = dp(4); bottomMargin = dp(4) }
                 })
+                cell.addView(text(14f, ink, bold = true).apply { text = "${h.temp}°"; gravity = Gravity.CENTER })
+                cell.addView(text(11.5f, if (h.rain >= 50) rainBlue else dim).apply { text = "${h.rain}%"; gravity = Gravity.CENTER })
                 hoursRow.addView(cell)
             }
             relayout()

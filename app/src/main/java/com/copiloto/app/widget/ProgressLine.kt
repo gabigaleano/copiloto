@@ -21,8 +21,8 @@ class ProgressLine(context: Context, private val lineDp: Float) : View(context) 
 
     private var dragging = false
     private val d = resources.displayMetrics.density
-    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(45, 255, 255, 255) }
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(212, 175, 55) }
+    private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#2F3036") }
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E3B341") }
     private val rect = RectF()
 
     override fun onDraw(canvas: Canvas) {

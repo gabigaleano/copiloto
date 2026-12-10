@@ -78,6 +78,19 @@ object Weather {
         }
     }
 
+    /** Flat multicolor glyph for a WMO weather code. */
+    fun iconRes(code: Int) = when (code) {
+        0 -> com.copiloto.app.R.drawable.wx_sun
+        1, 2 -> com.copiloto.app.R.drawable.wx_partly
+        3 -> com.copiloto.app.R.drawable.wx_cloud
+        45, 48 -> com.copiloto.app.R.drawable.wx_fog
+        in 51..57 -> com.copiloto.app.R.drawable.wx_drizzle
+        in 61..67, in 80..82 -> com.copiloto.app.R.drawable.wx_rain
+        in 71..77, 85, 86 -> com.copiloto.app.R.drawable.wx_snow
+        in 95..99 -> com.copiloto.app.R.drawable.wx_storm
+        else -> com.copiloto.app.R.drawable.wx_cloud
+    }
+
     fun icon(code: Int) = when (code) {
         0 -> "☀️"; 1, 2 -> "⛅"; 3 -> "☁️"; 45, 48 -> "🌫️"
         in 51..57 -> "🌦️"; in 61..67, in 80..82 -> "🌧️"; in 71..77, 85, 86 -> "❄️"
