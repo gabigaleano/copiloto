@@ -121,9 +121,15 @@ private fun Home() {
         Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding()
             .verticalScroll(scroll).padding(horizontal = 20.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
-        Text("Copiloto", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
-        Text("Navegá con Maps o Waze; la música y el clima aparecen encima solos.", color = Dim, fontSize = 14.sp)
+        Spacer(Modifier.height(20.dp))
+        // The widget runs in its own service (it can also start/stop on its own with navigation): poll its flag.
+        var widgetOn by remember { mutableStateOf(WidgetService.running) }
+        LaunchedEffect(Unit) { while (true) { widgetOn = WidgetService.running; delay(700) } }
+        BrandHeader(widgetOn = widgetOn, canShow = overlay) {
+            if (widgetOn) context.startService(Intent(context, WidgetService::class.java).setAction(WidgetService.ACTION_STOP))
+            else context.startForegroundService(Intent(context, WidgetService::class.java))
+            widgetOn = !widgetOn
+        }
 
         Box(Modifier.onGloballyPositioned { searchTop = it.positionInParent().y.toInt() }) { Section("¿A dónde vamos?") }
         val focus = LocalFocusManager.current
@@ -385,4 +391,52 @@ private fun EditPlaceDialog(
         confirmButton = { TextButton(enabled = valid, onClick = { onSave(current) }) { Text("Guardar") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Dim) } },
     )
+}
+
+/** Logo tile + name + one-line promise; the chip on the right shows (and toggles) the widget. */
+@Composable
+private fun BrandHeader(widgetOn: Boolean, canShow: Boolean, onToggle: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF141416)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                androidx.compose.ui.res.painterResource(R.drawable.ic_launcher_fg), null,
+                tint = Color.Unspecified, modifier = Modifier.size(64.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "Copiloto", color = Color.White, fontSize = 24.sp, lineHeight = 26.sp,
+                    fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp, modifier = Modifier.weight(1f),
+                )
+                WidgetChip(widgetOn, enabled = widgetOn || canShow, onToggle)
+            }
+            Text(
+                "Maps o Waze, con tu música y el clima", color = Dim, fontSize = 14.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** Pill showing whether the floating widget is on; tap to turn it on or off. */
+@Composable
+private fun WidgetChip(on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.clip(CircleShape).background(Surface2.copy(alpha = 0.3f))
+            .border(1.dp, Surface2, CircleShape).clickable(enabled = enabled, onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (on) Gold else Color.White.copy(alpha = 0.25f)))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            if (on) "Widget activo" else "Widget apagado",
+            color = if (on) Color.White.copy(alpha = 0.85f) else Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+        )
+    }
 }
