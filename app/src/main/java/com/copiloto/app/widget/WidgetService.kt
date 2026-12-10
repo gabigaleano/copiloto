@@ -91,7 +91,8 @@ class WidgetService : Service() {
     override fun onDestroy() {
         stopMusicWatch()
         ui.removeCallbacksAndMessages(null)
-        root?.let { runCatching { wm.removeView(it) } }
+        runCatching { dialog?.dismiss() }
+        dialog = null
         root = null
         running = false
         startedByNavigation = false
@@ -118,15 +119,30 @@ class WidgetService : Service() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    /**
+     * The widget lives in a Dialog's window (typed as an overlay) instead of a bare
+     * WindowManager view: Android only applies real background blur through a Window
+     * (Window.setBackgroundBlurRadius); FLAG_BLUR_BEHIND on a plain overlay view is ignored.
+     */
+    private var dialog: android.app.Dialog? = null
+
+    private fun push() { runCatching { dialog?.window?.attributes = params } }
+
     private fun show() {
         wm = getSystemService(WindowManager::class.java)
-        params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
-            PixelFormat.TRANSLUCENT,
-        ).apply {
-            gravity = Gravity.TOP or Gravity.START
+        val d = android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar)
+        val win = d.window!!
+        win.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        win.addFlags(
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+        )
+        win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        win.setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT)
+        win.setGravity(Gravity.TOP or Gravity.START)
+        win.setWindowAnimations(0)
+        params = WindowManager.LayoutParams().apply {
+            copyFrom(win.attributes)
             val saved = com.copiloto.app.Prefs(this@WidgetService).widgetPosition
             x = saved?.first ?: dp(12)
             y = saved?.second ?: (resources.displayMetrics.heightPixels * 0.42).toInt()
@@ -135,16 +151,32 @@ class WidgetService : Service() {
         pill = buildPill()
         tab = buildTab().apply { visibility = View.GONE }
         root = FrameLayout(this).apply {
-            setPadding(dp(6), dp(6), dp(6), dp(10))   // room for the shadow
+            setPadding(0, 0, 0, 0)
             addView(pill); addView(tab)
         }
-        wm.addView(root, params)
+        d.setCancelable(false)
+        d.setContentView(root!!)
+        win.decorView.setPadding(0, 0, 0, 0)
+        dialog = d
+        applyGlass(24)
+        push()
+        d.show()
         setDock(com.copiloto.app.Prefs(this).widgetDock)
         startMusicWatch()
         loadWeather()
     }
 
-    /** Expanding only unfolds the weather detail below; the song row stays exactly in place. */
+    /** Blurred, tinted window background with the widget's rounded shape. */
+    private fun applyGlass(radius: Int) {
+        val win = dialog?.window ?: return
+        val blur = Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
+        win.setBackgroundDrawable(GradientDrawable().apply {
+            cornerRadius = dp(radius).toFloat()
+            setColor(Color.argb(if (blur) 120 else 208, 26, 26, 32))
+        })
+        if (Build.VERSION.SDK_INT >= 31) win.setBackgroundBlurRadius(if (blur) dp(26) else 0)
+    }
+
     /** Expanding unfolds the weather below the song row; near the bottom the widget moves up to fit. */
     private fun setExpanded(expand: Boolean) {
         details.visibility = if (expand) View.VISIBLE else View.GONE
@@ -180,7 +212,7 @@ class WidgetService : Service() {
         val r = root ?: return
         r.post {
             runCatching {
-                r.requestLayout(); wm.updateViewLayout(r, params)
+                r.requestLayout(); push()
                 r.post { fitOnScreen() }
             }
         }
@@ -198,7 +230,7 @@ class WidgetService : Service() {
         }
         if (y != params.y || x != params.x) {
             params.y = y; params.x = x
-            runCatching { wm.updateViewLayout(r, params) }
+            push()
         }
     }
 
@@ -217,7 +249,7 @@ class WidgetService : Service() {
                     if (moved) {
                         if (!isTab) params.x = px + dx.toInt()
                         params.y = (py + dy.toInt()).coerceIn(0, maxY())
-                        wm.updateViewLayout(root, params)
+                        push()
                     }
                 }
                 MotionEvent.ACTION_UP -> when {
@@ -246,6 +278,7 @@ class WidgetService : Service() {
         if (side != 0) details.visibility = View.GONE
         box.visibility = if (side == 0) View.VISIBLE else View.GONE
         tab.visibility = if (side == 0) View.GONE else View.VISIBLE
+        applyGlass(if (side == 0) 24 else 16)
         if (side == 0 && wasDocked) params.x = if (params.x < screenWidth() / 2) dp(6) else screenWidth()   // fit clamps to the edge
         relayout()
     }
@@ -261,7 +294,7 @@ class WidgetService : Service() {
         val w = root?.width ?: return
         val screen = screenWidth()
         params.x = if (params.x + w / 2 < screen / 2) dp(6) else screen - w - dp(6)
-        wm.updateViewLayout(root, params)
+        push()
     }
 
     /** The hidden state: just the cover art on a small tab; tap to bring the widget back. */
@@ -269,8 +302,7 @@ class WidgetService : Service() {
         val t = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = bg(Color.rgb(24, 24, 26), 16, stroke = true)
-            elevation = dp(6).toFloat()
+            background = glass(16)
             layoutParams = FrameLayout.LayoutParams(-2, -2)
         }
         t.addView(art(44, 12))
@@ -279,6 +311,22 @@ class WidgetService : Service() {
     }
 
     // ── Views ───────────────────────────────────────────────────────────────
+
+    /**
+     * Glass highlights drawn on top of the blurred window background (see applyGlass):
+     * a soft top sheen and a light rim.
+     */
+    private fun glass(radius: Int): android.graphics.drawable.Drawable {
+        val r = dp(radius).toFloat()
+        val sheen = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.argb(40, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(0, 255, 255, 255))).apply { cornerRadius = r }
+        val rim = GradientDrawable().apply {
+            cornerRadius = r
+            setColor(Color.TRANSPARENT)
+            setStroke(dp(1), Color.argb(70, 255, 255, 255))
+        }
+        return android.graphics.drawable.LayerDrawable(arrayOf(sheen, rim))
+    }
 
     private fun bg(color: Int, radius: Int, stroke: Boolean = false) = GradientDrawable().apply {
         setColor(color); cornerRadius = dp(radius).toFloat()
@@ -314,8 +362,7 @@ class WidgetService : Service() {
         box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(8), dp(8), dp(8))
-            background = bg(Color.rgb(24, 24, 26), 24, stroke = true)
-            elevation = dp(6).toFloat()
+            background = glass(24)
             layoutParams = FrameLayout.LayoutParams(width, -2)
         }
         val row = LinearLayout(this).apply {
