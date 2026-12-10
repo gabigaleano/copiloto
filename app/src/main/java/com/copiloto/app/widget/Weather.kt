@@ -91,12 +91,6 @@ object Weather {
         else -> com.copiloto.app.R.drawable.wx_cloud
     }
 
-    fun icon(code: Int) = when (code) {
-        0 -> "☀️"; 1, 2 -> "⛅"; 3 -> "☁️"; 45, 48 -> "🌫️"
-        in 51..57 -> "🌦️"; in 61..67, in 80..82 -> "🌧️"; in 71..77, 85, 86 -> "❄️"
-        in 95..99 -> "⛈️"; else -> "🌡️"
-    }
-
     fun describe(context: android.content.Context, code: Int): String = when (code) {
         0 -> com.copiloto.app.R.string.wx_clear; 1, 2 -> com.copiloto.app.R.string.wx_partly
         3 -> com.copiloto.app.R.string.wx_cloudy; 45, 48 -> com.copiloto.app.R.string.wx_fog

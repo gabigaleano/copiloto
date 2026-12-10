@@ -200,7 +200,8 @@ class WidgetService : Service() {
         d.setContentView(root!!)
         win.decorView.setPadding(0, 0, 0, 0)
         dialog = d
-        applyGlass(24)
+        // Transparent window: the pill and the tab draw their own rounded surface.
+        win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         push()
         d.show()
         setDock(com.copiloto.app.Prefs(this).widgetDock)
@@ -215,11 +216,6 @@ class WidgetService : Service() {
 
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == com.copiloto.app.Prefs.KEY_NAV_STEPS) ui.post { renderStep(NavSteps.current) }
-    }
-
-    /** The window itself is transparent; the pill and the tab draw their own rounded surface. */
-    private fun applyGlass(@Suppress("UNUSED_PARAMETER") radius: Int) {
-        dialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     }
 
     private fun setExpanded(expand: Boolean) {

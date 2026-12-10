@@ -4,7 +4,6 @@ local.properties
 .idea/
 *.iml
 .kotlin/
-.superdesign/tmp/
 keystore.properties
 *.jks
 *.keystore
