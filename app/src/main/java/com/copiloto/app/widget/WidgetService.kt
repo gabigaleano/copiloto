@@ -154,6 +154,7 @@ class WidgetService : Service() {
         win.setWindowAnimations(0)
         params = WindowManager.LayoutParams().apply {
             copyFrom(win.attributes)
+            format = PixelFormat.TRANSLUCENT   // areas the pill slides away from must clear, not keep old pixels
             val saved = com.copiloto.app.Prefs(this@WidgetService).widgetPosition
             x = saved?.first ?: 0   // horizontal position is always re-centered on show
             y = saved?.second ?: (resources.displayMetrics.heightPixels * 0.42).toInt()
@@ -177,10 +178,9 @@ class WidgetService : Service() {
         loadWeather()
     }
 
-    /** Flat graphite window background with the widget's rounded shape. */
-    private fun applyGlass(radius: Int) {
-        val win = dialog?.window ?: return
-        win.setBackgroundDrawable(GradientDrawable().apply { cornerRadius = dp(radius).toFloat(); setColor(surface) })
+    /** The window itself is transparent; the pill and the tab draw their own rounded surface. */
+    private fun applyGlass(@Suppress("UNUSED_PARAMETER") radius: Int) {
+        dialog?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
     }
 
     private fun setExpanded(expand: Boolean) {
@@ -231,7 +231,7 @@ class WidgetService : Service() {
         val x = when (dock) {
             -1 -> -dp(14)                       // half tucked behind the left edge
             1 -> w - r.width + dp(14)
-            else -> centeredX()
+            else -> 0
         }
         if (y != params.y || x != params.x) {
             params.y = y; params.x = x
@@ -244,32 +244,45 @@ class WidgetService : Service() {
      * where the widget would leave the screen; pushed far enough past a side, it hides as a tab.
      */
     private fun draggable(v: View, isTab: Boolean = false, onTap: () -> Unit) {
-        var sx = 0f; var sy = 0f; var px = 0; var py = 0; var moved = false
+        var sx = 0f; var sy = 0f; var py = 0; var moved = false
+        var vt: android.view.VelocityTracker? = null
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { sx = e.rawX; sy = e.rawY; px = params.x; py = params.y; moved = false }
+                MotionEvent.ACTION_DOWN -> {
+                    sx = e.rawX; sy = e.rawY; py = params.y; moved = false
+                    if (!isTab) box.animate().cancel()
+                    vt?.recycle(); vt = android.view.VelocityTracker.obtain()
+                    vt?.addMovement(e)
+                }
                 MotionEvent.ACTION_MOVE -> {
+                    vt?.addMovement(e)
                     val dx = e.rawX - sx; val dy = e.rawY - sy
                     if (!moved && (abs(dx) > dp(8) || abs(dy) > dp(8))) moved = true
                     if (moved) {
-                        if (!isTab) params.x = px + dx.toInt()
-                        params.y = (py + dy.toInt()).coerceIn(0, maxY())
-                        push()
+                        if (!isTab) box.translationX = dx
+                        val ny = (py + dy.toInt()).coerceIn(0, maxY())
+                        if (ny != params.y) { params.y = ny; push() }
                     }
                 }
-                MotionEvent.ACTION_UP -> when {
-                    !moved -> onTap()
-                    isTab -> remember()
-                    else -> {
-                        val w = root?.width ?: 0
-                        val hiddenLeft = -params.x
-                        val hiddenRight = params.x + w - screenWidth()
-                        when {
-                            hiddenLeft > w * 0.3 -> setDock(-1)
-                            hiddenRight > w * 0.3 -> setDock(1)
-                            else -> snapToEdge()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    vt?.addMovement(e); vt?.computeCurrentVelocity(1000)
+                    val vx = vt?.xVelocity ?: 0f
+                    vt?.recycle(); vt = null
+                    when {
+                        !moved -> if (e.actionMasked == MotionEvent.ACTION_UP) onTap()
+                        isTab -> remember()
+                        else -> {
+                            val w = box.width
+                            val left = box.left + box.translationX
+                            val hiddenLeft = -left
+                            val hiddenRight = left + w - screenWidth()
+                            val fling = dp(1200)   // px/s: a quick flick toward an edge also tucks it
+                            when {
+                                hiddenLeft > w * 0.3 || (vx < -fling && box.translationX < 0) -> tuckTo(-1)
+                                hiddenRight > w * 0.3 || (vx > fling && box.translationX > 0) -> tuckTo(1)
+                                else -> { snapToEdge(); remember() }
+                            }
                         }
-                        remember()
                     }
                 }
             }
@@ -279,13 +292,23 @@ class WidgetService : Service() {
 
     private fun setDock(side: Int) {
         val wasDocked = dock != 0
+        val wasDockedSide = dock
         dock = side
         if (side != 0) details.visibility = View.GONE
         box.visibility = if (side == 0) View.VISIBLE else View.GONE
         tab.visibility = if (side == 0) View.GONE else View.VISIBLE
         applyGlass(if (side == 0) 24 else 16)
-        if (side == 0 && wasDocked) params.x = centeredX()
+        params.width = if (side == 0) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
+        if (side == 0) params.x = 0
         relayout()
+        if (side == 0 && wasDocked) {
+            // slide the pill in from the edge it was tucked into
+            box.translationX = (if (wasDockedSide < 0) -1 else 1) * screenWidth().toFloat()
+            box.animate().translationX(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+        } else if (side != 0) {
+            tab.translationX = side * dp(64).toFloat()
+            tab.animate().translationX(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+        }
     }
 
     private fun remember() {
@@ -297,11 +320,18 @@ class WidgetService : Service() {
 
     /** Same margin on both sides; capped so it doesn't stretch on tablets / landscape. */
     private fun pillWidth() = minOf(screenWidth() - 2 * dp(SIDE_MARGIN_DP), dp(420))
-    private fun centeredX() = (screenWidth() - pillWidth()) / 2
 
+    /** Back to the middle with a short ease-out. */
     private fun snapToEdge() {
-        params.x = centeredX()
-        push()
+        box.animate().translationX(0f).setDuration(240).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+    }
+
+    /** Slide the pill off the edge, then leave the small tab there. */
+    private fun tuckTo(side: Int) {
+        box.animate().translationX(side * screenWidth().toFloat()).setDuration(180)
+            .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
+            .withEndAction { box.translationX = 0f; setDock(side); remember() }
+            .start()
     }
 
     /** The hidden state: just the cover art on a small tab; tap to bring the widget back. */
@@ -309,7 +339,7 @@ class WidgetService : Service() {
         val t = LinearLayout(this).apply {
             gravity = Gravity.CENTER
             setPadding(dp(6), dp(6), dp(6), dp(6))
-            background = null
+            background = bg(surface, 16)
             layoutParams = FrameLayout.LayoutParams(-2, -2)
         }
         t.addView(art(44, 12))
@@ -354,7 +384,8 @@ class WidgetService : Service() {
         box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(12), dp(10))
-            layoutParams = FrameLayout.LayoutParams(width, -2)
+            background = bg(surface, 24)
+            layoutParams = FrameLayout.LayoutParams(width, -2, Gravity.CENTER_HORIZONTAL)
         }
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
