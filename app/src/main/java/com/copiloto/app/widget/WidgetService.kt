@@ -84,6 +84,7 @@ class WidgetService : Service() {
     }
 
     override fun onDestroy() {
+        stopMusicWatch()
         ui.removeCallbacksAndMessages(null)
         root?.let { runCatching { wm.removeView(it) } }
         root = null
@@ -131,7 +132,7 @@ class WidgetService : Service() {
             addView(pill); addView(card)
         }
         wm.addView(root, params)
-        refreshMusic(); pollMusic()
+        startMusicWatch()
         loadWeather()
     }
 
@@ -309,11 +310,51 @@ class WidgetService : Service() {
 
     // ── Music ───────────────────────────────────────────────────────────────
 
-    private fun controller(): MediaController? = try {
-        val list = getSystemService(MediaSessionManager::class.java)
-            .getActiveSessions(ComponentName(this, NavListener::class.java))
-        list.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING } ?: list.firstOrNull()
-    } catch (e: SecurityException) { null }
+    // Event-driven: Android tells us when players appear/disappear (sessions listener) and when
+    // the song or play state changes (controller callbacks). No polling.
+    private var sessions: List<MediaController> = emptyList()
+    private var current: MediaController? = null
+
+    private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list -> watch(list.orEmpty()) }
+
+    private val controllerCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) = repick()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = repick()
+    }
+
+    private fun startMusicWatch() {
+        val msm = getSystemService(MediaSessionManager::class.java)
+        val listener = ComponentName(this, NavListener::class.java)
+        try {
+            msm.addOnActiveSessionsChangedListener(sessionsListener, listener, ui)
+            watch(msm.getActiveSessions(listener))
+        } catch (e: SecurityException) {
+            refreshMusic()   // no notification access: buttons still work, without song info
+        }
+    }
+
+    private fun stopMusicWatch() {
+        runCatching { getSystemService(MediaSessionManager::class.java).removeOnActiveSessionsChangedListener(sessionsListener) }
+        sessions.forEach { runCatching { it.unregisterCallback(controllerCallback) } }
+        sessions = emptyList(); current = null
+    }
+
+    private fun watch(list: List<MediaController>) {
+        sessions.forEach { runCatching { it.unregisterCallback(controllerCallback) } }
+        sessions = list
+        list.forEach { it.registerCallback(controllerCallback, ui) }
+        repick()
+    }
+
+    /** Whatever is playing wins; otherwise stay on the last player (paused); otherwise the newest. */
+    private fun repick() {
+        current = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: sessions.firstOrNull { it.sessionToken == current?.sessionToken }
+            ?: sessions.firstOrNull()
+        refreshMusic()
+    }
+
+    private fun controller(): MediaController? = current
 
     private fun key(code: Int) {
         val am = getSystemService(AudioManager::class.java)
@@ -325,14 +366,11 @@ class WidgetService : Service() {
         val c = controller()
         if (c != null) {
             if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause() else c.transportControls.play()
-        } else { key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); guessPlaying = !guessPlaying }
-        ui.postDelayed({ refreshMusic() }, 350)
+        } else { key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); guessPlaying = !guessPlaying; refreshMusic() }
     }
 
-    private fun next() { controller()?.transportControls?.skipToNext() ?: key(KeyEvent.KEYCODE_MEDIA_NEXT); ui.postDelayed({ refreshMusic() }, 500) }
-    private fun prev() { controller()?.transportControls?.skipToPrevious() ?: key(KeyEvent.KEYCODE_MEDIA_PREVIOUS); ui.postDelayed({ refreshMusic() }, 500) }
-
-    private fun pollMusic() { ui.postDelayed({ refreshMusic(); pollMusic() }, 1500) }
+    private fun next() { controller()?.transportControls?.skipToNext() ?: key(KeyEvent.KEYCODE_MEDIA_NEXT) }
+    private fun prev() { controller()?.transportControls?.skipToPrevious() ?: key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
 
     private fun refreshMusic() {
         val c = controller()
