@@ -7,7 +7,12 @@ import org.json.JSONObject
 
 /** Small settings + saved places, in plain SharedPreferences. */
 class Prefs(context: Context) {
-    private val sp = context.applicationContext.getSharedPreferences("copiloto", Context.MODE_PRIVATE)
+    companion object {
+        const val FILE = "copiloto"
+        const val KEY_NAV_STEPS = "nav_steps"
+    }
+
+    private val sp = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
     enum class Navigator { MAPS, WAZE }
 
@@ -22,8 +27,8 @@ class Prefs(context: Context) {
 
     /** Show the navigator's next maneuver on top of the widget while navigating. */
     var navSteps: Boolean
-        get() = sp.getBoolean("nav_steps", true)
-        set(v) = sp.edit().putBoolean("nav_steps", v).apply()
+        get() = sp.getBoolean(KEY_NAV_STEPS, true)
+        set(v) = sp.edit().putBoolean(KEY_NAV_STEPS, v).apply()
 
     /** Where the rider left the widget (top-left, px); null until moved once. */
     var widgetPosition: Pair<Int, Int>?

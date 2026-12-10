@@ -106,6 +106,7 @@ class WidgetService : Service() {
 
     override fun onDestroy() {
         NavSteps.listener = null
+        getSharedPreferences(com.copiloto.app.Prefs.FILE, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener)
         stopMusicWatch()
         ui.removeCallbacksAndMessages(null)
         runCatching { dialog?.dismiss() }
@@ -201,6 +202,13 @@ class WidgetService : Service() {
         loadWeather()
         NavSteps.listener = { step -> ui.post { renderStep(step) } }
         renderStep(NavSteps.current)
+        // The directions switch must apply right away, not at the navigator's next update
+        // (standing still, Maps may not post a new step for minutes).
+        getSharedPreferences(com.copiloto.app.Prefs.FILE, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(prefsListener)
+    }
+
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == com.copiloto.app.Prefs.KEY_NAV_STEPS) ui.post { renderStep(NavSteps.current) }
     }
 
     /** The window itself is transparent; the pill and the tab draw their own rounded surface. */
