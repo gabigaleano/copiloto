@@ -419,7 +419,7 @@ class WidgetService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(art(68, 14))
+        row.addView(art(68, 14).also { cover -> draggable(cover) { openMusicApp() } })   // tap the cover: open the player
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
@@ -558,6 +558,20 @@ class WidgetService : Service() {
     }
 
     private fun controller(): MediaController? = current
+
+    /** Open the app that is playing, on its player screen when it offers one. */
+    private fun openMusicApp() {
+        val c = controller() ?: return
+        val opts = if (Build.VERSION.SDK_INT >= 34) android.app.ActivityOptions.makeBasic()
+            .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            .toBundle() else null
+        val viaSession = runCatching {
+            c.sessionActivity?.let { it.send(this, 0, null, null, null, null, opts); true } ?: false
+        }.getOrDefault(false)
+        if (!viaSession) packageManager.getLaunchIntentForPackage(c.packageName)?.let {
+            runCatching { startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+    }
 
     private fun key(code: Int) {
         val am = getSystemService(AudioManager::class.java)
