@@ -21,9 +21,9 @@
     <string name="edit">Edit</string>
     <string name="add_place">Add place</string>
     <string name="widget">Widget</string>
-    <string name="auto_widget">Open only while navigating</string>
-    <string name="auto_widget_waze">With Waze it shows when Waze opens and goes away when it closes</string>
-    <string name="auto_widget_maps">Shows when a Maps route starts and goes away when it ends</string>
+    <string name="auto_widget">Open when navigating</string>
+    <string name="auto_widget_waze">Shows up on its own when you open Waze, without opening Copiloto. If you close it, it comes back next time you open Waze.</string>
+    <string name="auto_widget_maps">Shows up on its own when a Maps route starts, without opening Copiloto. If you close it, it comes back on your next trip.</string>
     <string name="nav_steps">Navigation directions</string>
     <string name="nav_steps_why">The next turn from Maps, above the song</string>
     <string name="show_widget_now">Show the widget now</string>

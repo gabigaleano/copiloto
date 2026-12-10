@@ -20,6 +20,11 @@ class NavListener : NotificationListenerService() {
         private const val TAG = "Copiloto"
         const val MAPS = "com.google.android.apps.maps"
         const val WAZE = "com.waze"
+        /** A route is running right now (Waze: Waze is open). */
+        @Volatile var navigating = false
+            private set
+        /** The rider closed the widget during this trip: don't reopen it until the trip ends. */
+        @Volatile var dismissedThisTrip = false
     }
 
     private fun isNav(sbn: StatusBarNotification): Boolean {
@@ -36,13 +41,15 @@ class NavListener : NotificationListenerService() {
     private fun navigating() = runCatching { activeNotifications.orEmpty().any { isNav(it) } }.getOrDefault(false)
 
     override fun onListenerConnected() {
-        if (navigating()) start("already navigating")
+        navigating = navigating()
+        if (navigating) start("already navigating")
         runCatching { activeNotifications.orEmpty().firstOrNull { it.packageName == MAPS && isNav(it) } }
             .getOrNull()?.let { NavSteps.publish(NavSteps.parse(this, it)) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (!isNav(sbn)) return
+        navigating = true
         start("${sbn.packageName} ${sbn.notification.channelId}")
         // Only Maps puts the next maneuver in its notification; Waze's says it's running.
         if (sbn.packageName == MAPS) NavSteps.publish(NavSteps.parse(this, sbn))
@@ -51,14 +58,17 @@ class NavListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName != MAPS && sbn.packageName != WAZE) return
         if (sbn.packageName == MAPS && isNav(sbn)) NavSteps.publish(null)
-        if (!navigating() && WidgetService.startedByNavigation) {
+        navigating = navigating()
+        if (navigating) return
+        dismissedThisTrip = false   // trip over: the next one opens the widget again
+        if (WidgetService.startedByNavigation) {
             Log.i(TAG, "navigation ended -> widget off")
             stopService(Intent(this, WidgetService::class.java))
         }
     }
 
     private fun start(why: String) {
-        if (!Prefs(this).autoWidget || WidgetService.running) return
+        if (!Prefs(this).autoWidget || WidgetService.running || dismissedThisTrip) return
         if (!android.provider.Settings.canDrawOverlays(this)) return
         Log.i(TAG, "navigation detected ($why) -> widget on")
         try {

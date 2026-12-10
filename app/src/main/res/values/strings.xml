@@ -22,9 +22,9 @@
     <string name="edit">Editar</string>
     <string name="add_place">Agregar lugar</string>
     <string name="widget">Widget</string>
-    <string name="auto_widget">Abrir solo al navegar</string>
-    <string name="auto_widget_waze">Con Waze aparece al abrir Waze y se va al cerrarlo</string>
-    <string name="auto_widget_maps">Aparece al empezar una ruta en Maps y se va al terminar</string>
+    <string name="auto_widget">Abrir al navegar</string>
+    <string name="auto_widget_waze">Aparece solo al abrir Waze, sin entrar a Copiloto. Si lo cerrás, vuelve la próxima vez que abras Waze.</string>
+    <string name="auto_widget_maps">Aparece solo al empezar una ruta en Maps, sin entrar a Copiloto. Si lo cerrás, vuelve en el próximo viaje.</string>
     <string name="nav_steps">Indicaciones de navegación</string>
     <string name="nav_steps_why">El próximo giro de Maps, arriba de la canción</string>
     <string name="show_widget_now">Mostrar el widget ahora</string>

@@ -43,6 +43,8 @@ import kotlin.math.abs
 class WidgetService : Service() {
     companion object {
         private const val SIDE_MARGIN_DP = 12
+        /** Hold the cover this long to open the music app (long enough not to happen by accident). */
+        private const val LONG_PRESS_MS = 2000L
         const val ACTION_STOP = "stop"
         const val EXTRA_AUTO = "auto"
         /** Widget showing right now (the listener must not start it twice). */
@@ -96,7 +98,7 @@ class WidgetService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_STOP) { closeByUser(); return START_NOT_STICKY }
         startInForeground()
         if (!running) startedByNavigation = intent?.getBooleanExtra(EXTRA_AUTO, false) == true
         running = true
@@ -106,6 +108,8 @@ class WidgetService : Service() {
 
     override fun onDestroy() {
         NavSteps.listener = null
+        closeTarget?.let { runCatching { wm.removeView(it) } }
+        closeTarget = null
         getSharedPreferences(com.copiloto.app.Prefs.FILE, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(prefsListener)
         stopMusicWatch()
         ui.removeCallbacksAndMessages(null)
@@ -276,13 +280,83 @@ class WidgetService : Service() {
      * Drag anywhere that isn't a button; a tap (no movement) runs [onTap]. Vertical movement stops
      * where the widget would leave the screen; pushed far enough past a side, it hides as a tab.
      */
-    private fun draggable(v: View, isTab: Boolean = false, onTap: () -> Unit) {
-        var sx = 0f; var sy = 0f; var py = 0; var moved = false
+    // ── Close: any manual close keeps the widget off for the rest of the trip ──────
+    private fun closeByUser() {
+        if (NavListener.navigating) NavListener.dismissedThisTrip = true
+        stopSelf()
+    }
+
+    /** "X" at the bottom center, shown only while dragging: drop the widget on it to close. */
+    private var closeTarget: FrameLayout? = null
+    private var closeCircle: View? = null
+    private var overTarget = false
+
+    private fun showCloseTarget() {
+        val t = closeTarget ?: FrameLayout(this).also { f ->
+            val circle = ImageView(this).apply {
+                setImageResource(R.drawable.ic_close); setColorFilter(ink)
+                setPadding(dp(16), dp(16), dp(16), dp(16))
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(raised); setStroke(dp(1), Color.argb(40, 255, 255, 255)) }
+                layoutParams = FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER)
+            }
+            f.addView(circle)
+            f.setPadding(dp(12), dp(12), dp(12), dp(12))   // room to grow when hovered
+            closeCircle = circle
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT,
+            ).apply { gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL; y = dp(40) }
+            noMoveAnimation(lp)
+            wm.addView(f, lp)
+            closeTarget = f
+        }
+        overTarget = false
+        closeCircle?.apply { scaleX = 1f; scaleY = 1f }
+        t.visibility = View.VISIBLE
+        t.alpha = 0f; t.translationY = dp(24).toFloat()
+        t.animate().alpha(1f).translationY(0f).setDuration(180).start()
+    }
+
+    private fun hideCloseTarget() {
+        setOverTarget(false)
+        closeTarget?.animate()?.alpha(0f)?.translationY(dp(24).toFloat())?.setDuration(150)
+            ?.withEndAction { closeTarget?.visibility = View.GONE }?.start()
+    }
+
+    private fun isOverTarget(x: Float, y: Float): Boolean {
+        val c = closeCircle ?: return false
+        if (c.width == 0) return false
+        val loc = IntArray(2); c.getLocationOnScreen(loc)
+        val cx = loc[0] + c.width / 2f; val cy = loc[1] + c.height / 2f
+        return Math.hypot((x - cx).toDouble(), (y - cy).toDouble()) < dp(80)
+    }
+
+    private fun setOverTarget(over: Boolean) {
+        if (over == overTarget) return
+        overTarget = over
+        closeCircle?.let { c ->
+            c.animate().scaleX(if (over) 1.25f else 1f).scaleY(if (over) 1.25f else 1f).setDuration(120).start()
+            (c.background as? GradientDrawable)?.setColor(if (over) Color.parseColor("#FF6961") else raised)
+            if (over) c.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+        root?.alpha = if (over) 0.55f else 1f
+    }
+
+    private fun draggable(v: View, isTab: Boolean = false, onLongPress: (() -> Unit)? = null, onTap: () -> Unit) {
+        var sx = 0f; var sy = 0f; var py = 0; var moved = false; var longFired = false
         var vt: android.view.VelocityTracker? = null
+        val longPress = Runnable {
+            longFired = true
+            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onLongPress?.invoke()
+        }
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    sx = e.rawX; sy = e.rawY; py = params.y; moved = false
+                    sx = e.rawX; sy = e.rawY; py = params.y; moved = false; longFired = false
+                    if (onLongPress != null) ui.postDelayed(longPress, LONG_PRESS_MS)
                     if (!isTab) box.animate().cancel()
                     vt?.recycle(); vt = android.view.VelocityTracker.obtain()
                     vt?.addMovement(e)
@@ -290,8 +364,13 @@ class WidgetService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     vt?.addMovement(e)
                     val dx = e.rawX - sx; val dy = e.rawY - sy
-                    if (!moved && (abs(dx) > dp(8) || abs(dy) > dp(8))) moved = true
+                    if (!moved && !longFired && (abs(dx) > dp(8) || abs(dy) > dp(8))) {
+                        moved = true
+                        ui.removeCallbacks(longPress)
+                        showCloseTarget()
+                    }
                     if (moved) {
+                        setOverTarget(isOverTarget(e.rawX, e.rawY))
                         if (!isTab) box.translationX = dx
                         val ny = (py + dy.toInt()).coerceIn(0, maxY())
                         if (ny != params.y) { params.y = ny; push() }
@@ -301,7 +380,12 @@ class WidgetService : Service() {
                     vt?.addMovement(e); vt?.computeCurrentVelocity(1000)
                     val vx = vt?.xVelocity ?: 0f
                     vt?.recycle(); vt = null
+                    ui.removeCallbacks(longPress)
+                    val dropOnX = moved && overTarget
+                    if (moved) hideCloseTarget()
                     when {
+                        dropOnX -> { box.translationX = 0f; closeByUser() }
+                        longFired -> {}
                         !moved -> if (e.actionMasked == MotionEvent.ACTION_UP) onTap()
                         isTab -> remember()
                         else -> {
@@ -435,7 +519,10 @@ class WidgetService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(art(68, 14).also { cover -> draggable(cover) { openMusicApp() } })   // tap the cover: open the player
+        row.addView(art(68, 14).also { cover ->
+            // Tap behaves like the rest of the widget; a long press opens the player.
+            draggable(cover, onLongPress = { openMusicApp() }) { setExpanded(details.visibility != View.VISIBLE) }
+        })
         val right = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), 0, 0, 0)
@@ -573,7 +660,7 @@ class WidgetService : Service() {
         foot.addView(TextView(this).apply {
             text = getString(R.string.close_widget); textSize = 12.5f; setTextColor(dim)
             setPadding(dp(12), dp(8), dp(2), dp(2))
-            setOnClickListener { stopSelf() }
+            setOnClickListener { closeByUser() }
         })
         return d
     }
