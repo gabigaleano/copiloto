@@ -42,6 +42,7 @@ import kotlin.math.abs
  */
 class WidgetService : Service() {
     companion object {
+        private const val SIDE_MARGIN_DP = 12
         const val ACTION_STOP = "stop"
         const val EXTRA_AUTO = "auto"
         /** Widget showing right now (the listener must not start it twice). */
@@ -154,7 +155,7 @@ class WidgetService : Service() {
         params = WindowManager.LayoutParams().apply {
             copyFrom(win.attributes)
             val saved = com.copiloto.app.Prefs(this@WidgetService).widgetPosition
-            x = saved?.first ?: dp(12)
+            x = saved?.first ?: 0   // horizontal position is always re-centered on show
             y = saved?.second ?: (resources.displayMetrics.heightPixels * 0.42).toInt()
         }
         homeY = params.y
@@ -230,7 +231,7 @@ class WidgetService : Service() {
         val x = when (dock) {
             -1 -> -dp(14)                       // half tucked behind the left edge
             1 -> w - r.width + dp(14)
-            else -> params.x.coerceIn(0, (w - r.width).coerceAtLeast(0))
+            else -> centeredX()
         }
         if (y != params.y || x != params.x) {
             params.y = y; params.x = x
@@ -283,7 +284,7 @@ class WidgetService : Service() {
         box.visibility = if (side == 0) View.VISIBLE else View.GONE
         tab.visibility = if (side == 0) View.GONE else View.VISIBLE
         applyGlass(if (side == 0) 24 else 16)
-        if (side == 0 && wasDocked) params.x = if (params.x < screenWidth() / 2) dp(6) else screenWidth()   // fit clamps to the edge
+        if (side == 0 && wasDocked) params.x = centeredX()
         relayout()
     }
 
@@ -294,10 +295,12 @@ class WidgetService : Service() {
         p.widgetDock = dock
     }
 
+    /** Same margin on both sides; capped so it doesn't stretch on tablets / landscape. */
+    private fun pillWidth() = minOf(screenWidth() - 2 * dp(SIDE_MARGIN_DP), dp(420))
+    private fun centeredX() = (screenWidth() - pillWidth()) / 2
+
     private fun snapToEdge() {
-        val w = root?.width ?: return
-        val screen = screenWidth()
-        params.x = if (params.x + w / 2 < screen / 2) dp(6) else screen - w - dp(6)
+        params.x = centeredX()
         push()
     }
 
@@ -347,7 +350,7 @@ class WidgetService : Service() {
     private fun buildPill(): View {
         // Song row (art, title, play/next, progress, weather summary) is the same collapsed or
         // expanded; expanding adds the weather detail underneath. Tap toggles, drag moves.
-        val width = minOf(resources.displayMetrics.widthPixels - dp(36), dp(360))
+        val width = pillWidth()
         box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(10), dp(12), dp(10))
