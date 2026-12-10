@@ -45,6 +45,8 @@ class WidgetService : Service() {
         private const val SIDE_MARGIN_DP = 12
         /** Hold the cover this long to open the music app (long enough not to happen by accident). */
         private const val LONG_PRESS_MS = 2000L
+        /** Hold the rest of the widget this long to open Copiloto. */
+        private const val OPEN_APP_HOLD_MS = 3000L
         const val ACTION_STOP = "stop"
         const val EXTRA_AUTO = "auto"
         /** Widget showing right now (the listener must not start it twice). */
@@ -344,7 +346,10 @@ class WidgetService : Service() {
         root?.alpha = if (over) 0.55f else 1f
     }
 
-    private fun draggable(v: View, isTab: Boolean = false, onLongPress: (() -> Unit)? = null, onTap: () -> Unit) {
+    private fun draggable(
+        v: View, isTab: Boolean = false, onLongPress: (() -> Unit)? = null, longPressMs: Long = LONG_PRESS_MS,
+        onTap: () -> Unit,
+    ) {
         var sx = 0f; var sy = 0f; var py = 0; var moved = false; var longFired = false
         var vt: android.view.VelocityTracker? = null
         val longPress = Runnable {
@@ -356,7 +361,7 @@ class WidgetService : Service() {
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     sx = e.rawX; sy = e.rawY; py = params.y; moved = false; longFired = false
-                    if (onLongPress != null) ui.postDelayed(longPress, LONG_PRESS_MS)
+                    if (onLongPress != null) ui.postDelayed(longPress, longPressMs)
                     if (!isTab) box.animate().cancel()
                     vt?.recycle(); vt = android.view.VelocityTracker.obtain()
                     vt?.addMovement(e)
@@ -570,7 +575,8 @@ class WidgetService : Service() {
         details = buildDetails().apply { visibility = View.GONE }
         box.addView(details)
         arrange()
-        draggable(box) { setExpanded(details.visibility != View.VISIBLE) }
+        // Hold the widget itself (not the cover or a button) for 3 s to open Copiloto.
+        draggable(box, onLongPress = { openCopiloto() }, longPressMs = OPEN_APP_HOLD_MS) { setExpanded(details.visibility != View.VISIBLE) }
         return box
     }
 
@@ -712,6 +718,13 @@ class WidgetService : Service() {
     }
 
     private fun controller(): MediaController? = current
+
+    private fun openCopiloto() {
+        runCatching {
+            startActivity(Intent(this, com.copiloto.app.MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+    }
 
     /** Open the app that is playing, on its player screen when it offers one. */
     private fun openMusicApp() {
