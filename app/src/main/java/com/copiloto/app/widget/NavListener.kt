@@ -68,7 +68,10 @@ class NavListener : NotificationListenerService() {
     }
 
     private fun start(why: String) {
-        if (!Prefs(this).autoWidget || WidgetService.running || dismissedThisTrip) return
+        if (!Prefs(this).autoWidget || WidgetService.running || dismissedThisTrip) {
+            Log.d(TAG, "not opening ($why): auto=${Prefs(this).autoWidget} running=${WidgetService.running} dismissed=$dismissedThisTrip")
+            return
+        }
         if (!android.provider.Settings.canDrawOverlays(this)) return
         Log.i(TAG, "navigation detected ($why) -> widget on")
         try {

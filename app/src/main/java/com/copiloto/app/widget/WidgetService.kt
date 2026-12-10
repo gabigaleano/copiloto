@@ -391,7 +391,9 @@ class WidgetService : Service() {
                     when {
                         dropOnX -> { box.translationX = 0f; closeByUser() }
                         longFired -> {}
-                        !moved -> if (e.actionMasked == MotionEvent.ACTION_UP) onTap()
+                        // A hold that didn't reach its action is not a tap either.
+                        !moved -> if (e.actionMasked == MotionEvent.ACTION_UP &&
+                            e.eventTime - e.downTime < android.view.ViewConfiguration.getLongPressTimeout()) onTap()
                         isTab -> remember()
                         else -> {
                             val w = box.width
@@ -524,7 +526,8 @@ class WidgetService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        row.addView(art(68, 14).also { cover ->
+        val coverView = art(68, 14)
+        row.addView(coverView.also { cover ->
             // Tap behaves like the rest of the widget; a long press opens the player.
             draggable(cover, onLongPress = { openMusicApp() }) { setExpanded(details.visibility != View.VISIBLE) }
         })
@@ -570,6 +573,13 @@ class WidgetService : Service() {
         wx.addView(rainText)
         right.addView(wx)
         row.addView(right)
+        // The cover is exactly as tall as the text column (square), so the widget's top and
+        // bottom padding around it are equal whatever the font and text sizes.
+        right.addOnLayoutChangeListener { _, _, top0, _, bottom0, _, _, _, _ ->
+            val h = bottom0 - top0
+            val lp = coverView.layoutParams
+            if (h > 0 && lp.height != h) { lp.width = h; lp.height = h; coverView.post { coverView.requestLayout(); relayout() } }
+        }
         box.addView(buildStep())
         box.addView(row)
         details = buildDetails().apply { visibility = View.GONE }
@@ -631,11 +641,13 @@ class WidgetService : Service() {
     }
 
     private fun stat(label: String): Pair<View, TextView> {
-        val v = text(14f, ink, bold = true).apply { text = "—" }
+        // Centered in its quarter, like the hour columns below.
+        val v = text(14f, ink, bold = true).apply { text = "—"; gravity = Gravity.CENTER }
         val c = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-            addView(text(11.5f, dim).apply { text = label })
+            addView(text(11.5f, dim).apply { text = label; gravity = Gravity.CENTER })
             addView(v)
         }
         return c to v
@@ -650,7 +662,7 @@ class WidgetService : Service() {
             setBackgroundColor(raised)
             layoutParams = LinearLayout.LayoutParams(-1, dp(1))
         }
-        nowLine = LinearLayout(this).apply { setPadding(dp(2), dp(2), 0, 0) }
+        nowLine = LinearLayout(this).apply { setPadding(0, dp(2), 0, 0) }
         for (label in listOf(getString(R.string.feels_like), getString(R.string.wind), getString(R.string.today), getString(R.string.rain))) {
             val (c, v) = stat(label); nowLine.addView(c); statValues += v
         }
