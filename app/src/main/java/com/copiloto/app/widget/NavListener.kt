@@ -37,14 +37,20 @@ class NavListener : NotificationListenerService() {
 
     override fun onListenerConnected() {
         if (navigating()) start("already navigating")
+        runCatching { activeNotifications.orEmpty().firstOrNull { it.packageName == MAPS && isNav(it) } }
+            .getOrNull()?.let { NavSteps.publish(NavSteps.parse(this, it)) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (isNav(sbn)) start("${sbn.packageName} ${sbn.notification.channelId}")
+        if (!isNav(sbn)) return
+        start("${sbn.packageName} ${sbn.notification.channelId}")
+        // Only Maps puts the next maneuver in its notification; Waze's says it's running.
+        if (sbn.packageName == MAPS) NavSteps.publish(NavSteps.parse(this, sbn))
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (sbn.packageName != MAPS && sbn.packageName != WAZE) return
+        if (sbn.packageName == MAPS && isNav(sbn)) NavSteps.publish(null)
         if (!navigating() && WidgetService.startedByNavigation) {
             Log.i(TAG, "navigation ended -> widget off")
             stopService(Intent(this, WidgetService::class.java))

@@ -97,9 +97,11 @@ object Weather {
         in 95..99 -> "⛈️"; else -> "🌡️"
     }
 
-    fun describe(code: Int) = when (code) {
-        0 -> "Despejado"; 1, 2 -> "Parcialmente nublado"; 3 -> "Nublado"; 45, 48 -> "Niebla"
-        in 51..57 -> "Llovizna"; in 61..67, in 80..82 -> "Lluvia"; in 71..77, 85, 86 -> "Nieve"
-        in 95..99 -> "Tormenta"; else -> ""
-    }
+    fun describe(context: android.content.Context, code: Int): String = when (code) {
+        0 -> com.copiloto.app.R.string.wx_clear; 1, 2 -> com.copiloto.app.R.string.wx_partly
+        3 -> com.copiloto.app.R.string.wx_cloudy; 45, 48 -> com.copiloto.app.R.string.wx_fog
+        in 51..57 -> com.copiloto.app.R.string.wx_drizzle; in 61..67, in 80..82 -> com.copiloto.app.R.string.wx_rain
+        in 71..77, 85, 86 -> com.copiloto.app.R.string.wx_snow; in 95..99 -> com.copiloto.app.R.string.wx_storm
+        else -> null
+    }?.let { context.getString(it) }.orEmpty()
 }

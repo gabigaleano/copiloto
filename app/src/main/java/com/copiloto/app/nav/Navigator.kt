@@ -29,7 +29,7 @@ object Navigator {
         try {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg(nav)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
-            Toast.makeText(context, "No se pudo abrir el navegador", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, context.getString(com.copiloto.app.R.string.cant_open_navigator), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -50,7 +50,7 @@ object Navigator {
         } catch (e: Exception) {
             val other = if (nav == Prefs.Navigator.WAZE) Prefs.Navigator.MAPS else Prefs.Navigator.WAZE
             if (installed(context, other)) context.startActivity(intentFor(other, address))
-            else Toast.makeText(context, "Instalá Google Maps o Waze", Toast.LENGTH_LONG).show()
+            else Toast.makeText(context, context.getString(com.copiloto.app.R.string.install_navigator), Toast.LENGTH_LONG).show()
         }
     }
 }

@@ -20,6 +20,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_widget", true)
         set(v) = sp.edit().putBoolean("auto_widget", v).apply()
 
+    /** Show the navigator's next maneuver on top of the widget while navigating. */
+    var navSteps: Boolean
+        get() = sp.getBoolean("nav_steps", true)
+        set(v) = sp.edit().putBoolean("nav_steps", v).apply()
+
     /** Where the rider left the widget (top-left, px); null until moved once. */
     var widgetPosition: Pair<Int, Int>?
         get() = if (sp.contains("widget_x")) sp.getInt("widget_x", 0) to sp.getInt("widget_y", 0) else null

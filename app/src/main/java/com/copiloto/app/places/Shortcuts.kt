@@ -11,8 +11,8 @@ import com.copiloto.app.nav.NavigateActivity
 /** Long-press the app icon → "Ir a Casa"; can also be dragged to the home screen. */
 object Shortcuts {
     private fun info(context: Context, p: Place) = ShortcutInfo.Builder(context, p.id)
-        .setShortLabel("Ir a ${p.name}".take(25))
-        .setLongLabel("Navegar a ${p.name}")
+        .setShortLabel(context.getString(R.string.shortcut_short, p.name).take(25))
+        .setLongLabel(context.getString(R.string.shortcut_long, p.name))
         .setIcon(Icon.createWithResource(context, iconRes(p.icon)))
         .setIntent(Intent(context, NavigateActivity::class.java).setAction(Intent.ACTION_VIEW)
             .putExtra(NavigateActivity.EXTRA_ADDRESS, p.address))
@@ -24,7 +24,7 @@ object Shortcuts {
             sm.dynamicShortcuts = places.take(sm.maxShortcutCountPerActivity.coerceAtMost(4)).map { info(context, it) }
             // Keep pinned home-screen icons pointing at the current address.
             sm.updateShortcuts(places.map { info(context, it) }.filter { s -> sm.pinnedShortcuts.any { it.id == s.id } })
-            sm.disableShortcuts(sm.pinnedShortcuts.map { it.id }.filter { id -> places.none { it.id == id } }, "Lugar borrado")
+            sm.disableShortcuts(sm.pinnedShortcuts.map { it.id }.filter { id -> places.none { it.id == id } }, context.getString(R.string.place_deleted))
         }
     }
 

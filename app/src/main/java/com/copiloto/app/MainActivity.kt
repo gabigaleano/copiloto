@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -81,6 +82,7 @@ private fun Home() {
     var places by remember { mutableStateOf(prefs.places) }
     var navigator by remember { mutableStateOf(prefs.navigator) }
     var autoWidget by remember { mutableStateOf(prefs.autoWidget) }
+    var navSteps by remember { mutableStateOf(prefs.navSteps) }
     var editing by remember { mutableStateOf<Place?>(null) }
     var query by remember { mutableStateOf("") }
     var suggestions by remember { mutableStateOf<List<Photon.Suggestion>>(emptyList()) }
@@ -133,7 +135,7 @@ private fun Home() {
             widgetOn = !widgetOn
         }
 
-        Box(Modifier.onGloballyPositioned { searchTop = it.positionInParent().y.toInt() }) { Section("¿A dónde vamos?") }
+        Box(Modifier.onGloballyPositioned { searchTop = it.positionInParent().y.toInt() }) { Section(stringResource(R.string.where_to)) }
         val focus = LocalFocusManager.current
         fun pick(sg: Photon.Suggestion) { focus.clearFocus(); Navigator.goTo(context, sg.lat, sg.lng) }
         fun goTyped() {
@@ -144,12 +146,12 @@ private fun Home() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Dirección o lugar") },
+                placeholder = { Text(stringResource(R.string.address_or_place)) },
                 leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Dim) },
                 trailingIcon = {
                     when {
                         searching -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Gold)
-                        query.isNotEmpty() -> IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Borrar", tint = Dim) }
+                        query.isNotEmpty() -> IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, stringResource(R.string.clear), tint = Dim) }
                     }
                 },
                 shape = RoundedCornerShape(14.dp),
@@ -180,7 +182,7 @@ private fun Home() {
                     }
                 }
                 if (suggestions.isEmpty()) {
-                    Text(if (searchFailed) "Sin conexión para sugerir direcciones" else "Sin sugerencias",
+                    Text(if (searchFailed) stringResource(R.string.no_connection_suggest) else stringResource(R.string.no_suggestions),
                         color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
                 }
                 HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
@@ -191,7 +193,7 @@ private fun Home() {
                 ) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = Dim, modifier = Modifier.size(20.dp))
                     Text(
-                        "Buscar «${query.trim()}» en ${if (navigator == Prefs.Navigator.WAZE) "Waze" else "Maps"}",
+                        stringResource(R.string.search_in, query.trim(), if (navigator == Prefs.Navigator.WAZE) "Waze" else "Maps"),
                         color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 12.dp),
                     )
@@ -200,15 +202,15 @@ private fun Home() {
         }
 
         if (!notifAccess || !overlay || !location) {
-            Section("Para empezar")
+            Section(stringResource(R.string.getting_started))
             Card {
-                SetupRow(Icons.Rounded.Notifications, "Acceso a notificaciones", "Detecta cuándo navegás y qué canción suena", notifAccess) {
+                SetupRow(Icons.Rounded.Notifications, stringResource(R.string.setup_notifications), stringResource(R.string.setup_notifications_why), notifAccess) {
                     context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                 }
-                SetupRow(Icons.Rounded.PictureInPicture, "Mostrar sobre otras apps", "Para dibujar el widget sobre el mapa", overlay) {
+                SetupRow(Icons.Rounded.PictureInPicture, stringResource(R.string.setup_overlay), stringResource(R.string.setup_overlay_why), overlay) {
                     context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                 }
-                SetupRow(Icons.Rounded.WbSunny, "Ubicación aproximada", "Solo para el clima de tu zona", location) {
+                SetupRow(Icons.Rounded.WbSunny, stringResource(R.string.setup_location), stringResource(R.string.setup_location_why), location) {
                     val p = mutableListOf(Manifest.permission.ACCESS_COARSE_LOCATION)
                     if (Build.VERSION.SDK_INT >= 33) p += Manifest.permission.POST_NOTIFICATIONS
                     askPerms.launch(p.toTypedArray())
@@ -216,7 +218,7 @@ private fun Home() {
             }
         }
 
-        Section("Navegar con")
+        Section(stringResource(R.string.navigate_with))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             for (n in Prefs.Navigator.entries) {
                 val ok = remember(n) { Navigator.installed(context, n) }
@@ -237,9 +239,9 @@ private fun Home() {
             }
         }
 
-        Section("Lugares")
+        Section(stringResource(R.string.places))
         if (places.isEmpty()) {
-            Text("Guardá Casa, Trabajo o los que uses seguido: un toque y arranca la navegación.", color = Dim, fontSize = 13.sp,
+            Text(stringResource(R.string.places_hint), color = Dim, fontSize = 13.sp,
                 modifier = Modifier.padding(bottom = 10.dp))
         }
         places.forEach { p ->
@@ -255,26 +257,35 @@ private fun Home() {
                     Text(p.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(p.address, color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton(onClick = { editing = p }) { Icon(Icons.Rounded.Edit, "Editar", tint = Dim) }
+                IconButton(onClick = { editing = p }) { Icon(Icons.Rounded.Edit, stringResource(R.string.edit), tint = Dim) }
             }
         }
         OutlinedButton(
             onClick = { editing = Place(UUID.randomUUID().toString(), "", "", if (places.none { it.icon == "home" }) "home" else "star") },
             shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(50.dp),
-        ) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text("Agregar lugar") }
+        ) { Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.add_place)) }
 
-        Section("Widget")
+        Section(stringResource(R.string.widget))
         Card {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Abrir solo al navegar", color = Color.White, fontSize = 15.sp)
+                    Text(stringResource(R.string.auto_widget), color = Color.White, fontSize = 15.sp)
                     Text(
-                        if (navigator == Prefs.Navigator.WAZE) "Con Waze aparece al abrir Waze y se va al cerrarlo"
-                        else "Aparece al empezar una ruta en Maps y se va al terminar",
+                        if (navigator == Prefs.Navigator.WAZE) stringResource(R.string.auto_widget_waze)
+                        else stringResource(R.string.auto_widget_maps),
                         color = Dim, fontSize = 12.sp,
                     )
                 }
                 Switch(checked = autoWidget, onCheckedChange = { autoWidget = it; prefs.autoWidget = it },
+                    colors = SwitchDefaults.colors(checkedTrackColor = Gold, checkedThumbColor = Color.Black))
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.nav_steps), color = Color.White, fontSize = 15.sp)
+                    Text(stringResource(R.string.nav_steps_why), color = Dim, fontSize = 12.sp)
+                }
+                Switch(checked = navSteps, onCheckedChange = { navSteps = it; prefs.navSteps = it },
                     colors = SwitchDefaults.colors(checkedTrackColor = Gold, checkedThumbColor = Color.Black))
             }
             HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
@@ -283,9 +294,10 @@ private fun Home() {
                     context.startForegroundService(Intent(context, WidgetService::class.java))
                 }.padding(horizontal = 16.dp, vertical = 16.dp),
             ) {
-                Text("Mostrar el widget ahora", color = if (overlay) Gold else Dim, fontSize = 15.sp)
+                Text(stringResource(R.string.show_widget_now), color = if (overlay) Gold else Dim, fontSize = 15.sp)
             }
         }
+        if (Build.VERSION.SDK_INT >= 33) LanguagePicker()
         Spacer(Modifier.height(32.dp))
     }
 
@@ -332,8 +344,8 @@ private fun SetupRow(icon: ImageVector, title: String, subtitle: String, done: B
             Text(title, color = Color.White, fontSize = 15.sp)
             Text(subtitle, color = Dim, fontSize = 12.sp)
         }
-        if (done) Icon(Icons.Rounded.CheckCircle, "Listo", tint = Color(0xFF30D158))
-        else Text("Activar", color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        if (done) Icon(Icons.Rounded.CheckCircle, stringResource(R.string.done), tint = Color(0xFF30D158))
+        else Text(stringResource(R.string.enable), color = Gold, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -343,7 +355,7 @@ private fun GoButton(enabled: Boolean, onClick: () -> Unit) {
         Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(if (enabled) Gold else Surface2)
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(Icons.Rounded.Navigation, "Ir", tint = if (enabled) Color.Black else Dim) }
+    ) { Icon(Icons.Rounded.Navigation, stringResource(R.string.go), tint = if (enabled) Color.Black else Dim) }
 }
 
 @Composable
@@ -361,15 +373,16 @@ private fun EditPlaceDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Surface,
-        title = { Text(if (isNew) "Nuevo lugar" else "Editar lugar") },
+        title = { Text(if (isNew) stringResource(R.string.new_place) else stringResource(R.string.edit_place)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((key, label) in listOf("home" to "Casa", "work" to "Trabajo", "star" to "Otro")) {
+                    val homeLabel = stringResource(R.string.home); val workLabel = stringResource(R.string.work)
+                    for ((key, label) in listOf("home" to homeLabel, "work" to workLabel, "star" to stringResource(R.string.other))) {
                         FilterChip(
                             selected = icon == key,
                             onClick = {
-                                if (name.isBlank() || name == "Casa" || name == "Trabajo") name = if (key == "star") "" else label
+                                if (name.isBlank() || name == homeLabel || name == workLabel) name = if (key == "star") "" else label
                                 icon = key
                             },
                             label = { Text(label) },
@@ -377,21 +390,21 @@ private fun EditPlaceDialog(
                         )
                     }
                 }
-                OutlinedTextField(name, { name = it }, label = { Text("Nombre") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(address, { address = it }, label = { Text("Dirección") }, singleLine = true,
-                    placeholder = { Text("Av. Corrientes 1234, CABA") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(address, { address = it }, label = { Text(stringResource(R.string.address)) }, singleLine = true,
+                    placeholder = { Text(stringResource(R.string.address_example)) }, modifier = Modifier.fillMaxWidth())
                 if (!isNew) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(onClick = { if (valid && !onPin(current))
-                            android.widget.Toast.makeText(context, "Tu inicio no permite accesos directos", android.widget.Toast.LENGTH_SHORT).show()
-                        }) { Text("Agregar al inicio") }
-                        TextButton(onClick = onDelete) { Text("Borrar", color = Color(0xFFFF6961)) }
+                            android.widget.Toast.makeText(context, context.getString(R.string.no_pin_support), android.widget.Toast.LENGTH_SHORT).show()
+                        }) { Text(stringResource(R.string.add_to_home)) }
+                        TextButton(onClick = onDelete) { Text(stringResource(R.string.delete), color = Color(0xFFFF6961)) }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(enabled = valid, onClick = { onSave(current) }) { Text("Guardar") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar", color = Dim) } },
+        confirmButton = { TextButton(enabled = valid, onClick = { onSave(current) }) { Text(stringResource(R.string.save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = Dim) } },
     )
 }
 
@@ -412,7 +425,7 @@ private fun BrandHeader(widgetOn: Boolean, canShow: Boolean, onToggle: () -> Uni
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Copiloto", color = Color.White, fontSize = 24.sp, lineHeight = 26.sp,
+                    stringResource(R.string.app_name), color = Color.White, fontSize = 24.sp, lineHeight = 26.sp,
                     fontWeight = FontWeight.SemiBold, letterSpacing = (-0.4).sp, modifier = Modifier.weight(1f),
                 )
                 WidgetChip(widgetOn, enabled = widgetOn || canShow, onToggle)
@@ -424,18 +437,47 @@ private fun BrandHeader(widgetOn: Boolean, canShow: Boolean, onToggle: () -> Uni
 /** Pill showing whether the floating widget is on (gold dot, bright text) or off (grey, dim); tap toggles. */
 @Composable
 private fun WidgetChip(on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    val onLabel = stringResource(R.string.state_on); val offLabel = stringResource(R.string.state_off)
     Row(
         Modifier.clip(CircleShape).background(Surface2.copy(alpha = 0.3f))
             .border(1.dp, Surface2, CircleShape).clickable(enabled = enabled, onClick = onToggle)
-            .semantics { stateDescription = if (on) "Activo" else "Apagado" }
+            .semantics { stateDescription = if (on) onLabel else offLabel }
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (on) Gold else Color.White.copy(alpha = 0.25f)))
         Spacer(Modifier.width(6.dp))
         Text(
-            "Widget",
+            stringResource(R.string.widget),
             color = if (on) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.4f), fontSize = 13.sp, fontWeight = FontWeight.Medium,
         )
+    }
+}
+
+/** App language: follow the phone, or force Spanish / English (Android 13+ per-app language). */
+@Composable
+private fun LanguagePicker() {
+    val context = LocalContext.current
+    val lm = remember { context.getSystemService(android.app.LocaleManager::class.java) }
+    var tag by remember { mutableStateOf(lm.applicationLocales.toLanguageTags().substringBefore('-')) }
+    Section(stringResource(R.string.language))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Language names stay in their own language so they're findable whatever is on screen.
+        for ((t, label) in listOf("" to stringResource(R.string.language_default), "es" to "Español", "en" to "English")) {
+            val on = t == tag
+            Box(
+                Modifier.weight(if (t.isEmpty()) 1.5f else 1f).height(46.dp).clip(RoundedCornerShape(14.dp))
+                    .background(if (on) Gold.copy(alpha = 0.16f) else Surface)
+                    .then(if (on) Modifier.border(1.5.dp, Gold, RoundedCornerShape(14.dp)) else Modifier)
+                    .clickable {
+                        tag = t
+                        lm.applicationLocales = if (t.isEmpty()) android.os.LocaleList.getEmptyLocaleList()
+                        else android.os.LocaleList.forLanguageTags(t)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (on) Gold else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }

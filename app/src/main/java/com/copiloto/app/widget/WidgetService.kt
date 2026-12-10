@@ -69,6 +69,11 @@ class WidgetService : Service() {
     private lateinit var pill: View
     private lateinit var details: LinearLayout
     private lateinit var box: LinearLayout
+    private lateinit var stepBox: LinearLayout
+    private lateinit var stepIcon: ImageView
+    private lateinit var stepDistance: TextView
+    private lateinit var stepText: TextView
+    private lateinit var stepEta: TextView
     private lateinit var divider: View
     private lateinit var foot: View
     private lateinit var tab: View
@@ -100,6 +105,7 @@ class WidgetService : Service() {
     }
 
     override fun onDestroy() {
+        NavSteps.listener = null
         stopMusicWatch()
         ui.removeCallbacksAndMessages(null)
         runCatching { dialog?.dismiss() }
@@ -112,14 +118,14 @@ class WidgetService : Service() {
 
     private fun startInForeground() {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Widget", NotificationManager.IMPORTANCE_LOW))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.notif_channel), NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 0, Intent(this, WidgetService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_music)
-            .setContentTitle("Copiloto activo")
-            .setContentText("Widget de música y clima sobre el mapa")
-            .addAction(Notification.Action.Builder(null, "Cerrar", stop).build())
+            .setContentTitle(getString(R.string.notif_title))
+            .setContentText(getString(R.string.notif_text))
+            .addAction(Notification.Action.Builder(null, getString(R.string.notif_close), stop).build())
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
@@ -193,6 +199,8 @@ class WidgetService : Service() {
         setDock(com.copiloto.app.Prefs(this).widgetDock)
         startMusicWatch()
         loadWeather()
+        NavSteps.listener = { step -> ui.post { renderStep(step) } }
+        renderStep(NavSteps.current)
     }
 
     /** The window itself is transparent; the pill and the tab draw their own rounded surface. */
@@ -450,7 +458,7 @@ class WidgetService : Service() {
         wx.addView(wxIcon)
         pillTemp = text(14f, ink, bold = true).apply { text = "—"; setPadding(dp(6), 0, dp(6), 0) }
         wx.addView(pillTemp)
-        wxDesc = text(13f, dim).apply { text = "Cargando clima"; layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        wxDesc = text(13f, dim).apply { text = getString(R.string.loading_weather); layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
         wx.addView(wxDesc)
         rainIcon = ImageView(this).apply {
             setImageResource(R.drawable.ic_drop); setColorFilter(dim)
@@ -462,12 +470,63 @@ class WidgetService : Service() {
         wx.addView(rainText)
         right.addView(wx)
         row.addView(right)
+        box.addView(buildStep())
         box.addView(row)
         details = buildDetails().apply { visibility = View.GONE }
         box.addView(details)
         arrange()
         draggable(box) { setExpanded(details.visibility != View.VISIBLE) }
         return box
+    }
+
+    /** Next maneuver (arrow, distance, instruction, arrival); only while navigating with Maps. */
+    private fun buildStep(): View {
+        stepBox = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(10), dp(12), dp(10))
+            background = bg(raised, 14)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) }
+            visibility = View.GONE
+        }
+        stepIcon = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }
+        }
+        stepBox.addView(stepIcon)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        stepDistance = text(20f, ink, bold = true).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        top.addView(stepDistance)
+        stepEta = text(12.5f, dim)
+        top.addView(stepEta)
+        col.addView(top)
+        stepText = text(14f, ink).apply { maxLines = 2 }
+        col.addView(stepText)
+        stepBox.addView(col)
+        return stepBox
+    }
+
+    private fun renderStep(step: NavStep?) {
+        if (!::stepBox.isInitialized) return
+        val show = step != null && com.copiloto.app.Prefs(this).navSteps
+        val was = stepBox.visibility == View.VISIBLE
+        stepBox.visibility = if (show) View.VISIBLE else View.GONE
+        if (show) {
+            step!!
+            stepIcon.setImageDrawable(step.icon?.mutate())
+            stepIcon.setColorFilter(ink, android.graphics.PorterDuff.Mode.SRC_IN)   // Maps draws it black
+            stepIcon.visibility = if (step.icon != null) View.VISIBLE else View.GONE
+            stepDistance.text = step.distance ?: step.instruction
+            // No distance (e.g. "Head towards …" at the start): the instruction itself, smaller, two lines.
+            stepDistance.textSize = if (step.distance != null) 20f else 15f
+            stepDistance.maxLines = if (step.distance != null) 1 else 2
+            stepText.text = if (step.distance != null) step.instruction else ""
+            stepText.visibility = if (step.distance != null) View.VISIBLE else View.GONE
+            stepEta.text = step.eta.orEmpty()
+        }
+        if (show != was) relayout()
     }
 
     private fun stat(label: String): Pair<View, TextView> {
@@ -491,20 +550,20 @@ class WidgetService : Service() {
             layoutParams = LinearLayout.LayoutParams(-1, dp(1))
         }
         nowLine = LinearLayout(this).apply { setPadding(dp(2), dp(2), 0, 0) }
-        for (label in listOf("Sensación", "Viento", "Hoy", "Lluvia")) {
+        for (label in listOf(getString(R.string.feels_like), getString(R.string.wind), getString(R.string.today), getString(R.string.rain))) {
             val (c, v) = stat(label); nowLine.addView(c); statValues += v
         }
         hoursRow = LinearLayout(this).apply { setPadding(0, dp(14), 0, dp(6)) }
         val foot = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         this.foot = foot
         foot.addView(TextView(this).apply {
-            text = "Actualizar"; textSize = 12.5f; setTextColor(dim)
+            text = getString(R.string.refresh); textSize = 12.5f; setTextColor(dim)
             setPadding(dp(2), dp(8), dp(12), dp(2))
-            setOnClickListener { wxDesc.text = "Actualizando"; loadWeather() }
+            setOnClickListener { wxDesc.text = getString(R.string.refreshing); loadWeather() }
         })
         foot.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
         foot.addView(TextView(this).apply {
-            text = "Cerrar widget"; textSize = 12.5f; setTextColor(dim)
+            text = getString(R.string.close_widget); textSize = 12.5f; setTextColor(dim)
             setPadding(dp(12), dp(8), dp(2), dp(2))
             setOnClickListener { stopSelf() }
         })
@@ -597,8 +656,8 @@ class WidgetService : Service() {
             runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it.packageName, 0)).toString() }.getOrNull()
         }
         val playing = c?.playbackState?.state == PlaybackState.STATE_PLAYING || (c == null && guessPlaying)
-        titles.forEach { it.text = title ?: "Música" }
-        subtitles.forEach { it.text = artist ?: appName ?: "Sin canción" }
+        titles.forEach { it.text = title ?: getString(R.string.music) }
+        subtitles.forEach { it.text = artist ?: appName ?: getString(R.string.no_song) }
         playButtons.forEach { it.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play) }
         // The position only advances on screen: PlaybackState gives position + timestamp + speed,
         // so a 1 s display tick while playing is enough (no queries to the player).
@@ -651,13 +710,13 @@ class WidgetService : Service() {
         Weather.load(this) { w ->
             if (w == null) {
                 pillTemp.text = "—"
-                wxDesc.text = "Sin conexión o sin ubicación"
+                wxDesc.text = getString(R.string.no_weather)
                 rainIcon.visibility = View.GONE; rainText.text = ""
                 return@load
             }
             wxIcon.setImageResource(Weather.iconRes(w.code))
             pillTemp.text = "${w.temp}°"
-            wxDesc.text = Weather.describe(w.code)
+            wxDesc.text = Weather.describe(this, w.code)
             val nextRain = w.hours.firstOrNull()?.rain
             rainIcon.visibility = if (nextRain != null) View.VISIBLE else View.GONE
             val wet = (nextRain ?: 0) >= 50
