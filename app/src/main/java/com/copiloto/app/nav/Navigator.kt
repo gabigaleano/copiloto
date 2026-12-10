@@ -22,6 +22,28 @@ object Navigator {
         return Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg(nav)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 
+    /** Navigate to exact coordinates (a picked suggestion). */
+    fun goTo(context: Context, lat: Double, lng: Double, nav: Prefs.Navigator = Prefs(context).navigator) {
+        val ll = "%.6f,%.6f".format(java.util.Locale.ROOT, lat, lng)
+        val uri = if (nav == Prefs.Navigator.WAZE) "https://waze.com/ul?ll=$ll&navigate=yes" else "google.navigation:q=$ll&mode=d"
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg(nav)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Toast.makeText(context, "No se pudo abrir el navegador", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** Open the navigator's own search with [text] typed in, to pick from its results. */
+    fun searchIn(context: Context, text: String, nav: Prefs.Navigator = Prefs(context).navigator) {
+        val q = Uri.encode(text)
+        val uri = if (nav == Prefs.Navigator.WAZE) "https://waze.com/ul?q=$q" else "geo:0,0?q=$q"
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(pkg(nav)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            go(context, text, nav)
+        }
+    }
+
     fun go(context: Context, address: String, nav: Prefs.Navigator = Prefs(context).navigator) {
         try {
             context.startActivity(intentFor(nav, address))

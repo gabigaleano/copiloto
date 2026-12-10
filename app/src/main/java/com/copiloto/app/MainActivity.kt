@@ -39,6 +39,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.copiloto.app.nav.Navigator
 import com.copiloto.app.places.Place
+import com.copiloto.app.search.Photon
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import com.copiloto.app.places.Shortcuts
 import com.copiloto.app.widget.NavListener
 import com.copiloto.app.widget.Weather
@@ -71,6 +81,20 @@ private fun Home() {
     var autoWidget by remember { mutableStateOf(prefs.autoWidget) }
     var editing by remember { mutableStateOf<Place?>(null) }
     var query by remember { mutableStateOf("") }
+    var suggestions by remember { mutableStateOf<List<Photon.Suggestion>>(emptyList()) }
+    var searching by remember { mutableStateOf(false) }
+    var searchTop by remember { mutableIntStateOf(0) }
+    var searchFailed by remember { mutableStateOf(false) }
+    LaunchedEffect(query) {
+        val text = query.trim()
+        if (text.length < 3) { suggestions = emptyList(); searching = false; return@LaunchedEffect }
+        delay(300)   // wait for a pause in typing
+        searching = true
+        val r = withContext(Dispatchers.IO) { runCatching { Photon.search(text, prefs.lastLocation) } }
+        suggestions = r.getOrDefault(emptyList())
+        searchFailed = r.isFailure
+        searching = false
+    }
 
     // Permission state, re-read whenever we come back from a settings screen.
     var resumeTick by remember { mutableIntStateOf(0) }
@@ -91,13 +115,81 @@ private fun Home() {
 
     fun save(list: List<Place>) { places = list; prefs.places = list; Shortcuts.sync(context, list) }
 
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
     Column(
         Modifier.fillMaxSize().background(Color.Black).statusBarsPadding().navigationBarsPadding().imePadding()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            .verticalScroll(scroll).padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(24.dp))
         Text("Copiloto", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
         Text("Navegá con Maps o Waze; la música y el clima aparecen encima solos.", color = Dim, fontSize = 14.sp)
+
+        Box(Modifier.onGloballyPositioned { searchTop = it.positionInParent().y.toInt() }) { Section("¿A dónde vamos?") }
+        val focus = LocalFocusManager.current
+        fun pick(sg: Photon.Suggestion) { focus.clearFocus(); Navigator.goTo(context, sg.lat, sg.lng) }
+        fun goTyped() {
+            val text = query.trim()
+            if (text.isBlank()) return
+            suggestions.firstOrNull()?.let { pick(it) } ?: run { focus.clearFocus(); Navigator.searchIn(context, text) }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, singleLine = true,
+                placeholder = { Text("Dirección o lugar") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Dim) },
+                trailingIcon = {
+                    when {
+                        searching -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Gold)
+                        query.isNotEmpty() -> IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Borrar", tint = Dim) }
+                    }
+                },
+                shape = RoundedCornerShape(14.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = { goTyped() }),
+                modifier = Modifier.weight(1f).onFocusChanged { f ->
+                    if (f.isFocused) scope.launch { delay(250); scroll.animateScrollTo(searchTop) }
+                },
+            )
+            Spacer(Modifier.width(10.dp))
+            GoButton(enabled = query.isNotBlank()) { goTyped() }
+        }
+        if (query.trim().length >= 3 && (suggestions.isNotEmpty() || !searching)) {
+            Spacer(Modifier.height(8.dp))
+            Card {
+                suggestions.forEachIndexed { i, sg ->
+                    if (i > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                    Row(
+                        Modifier.fillMaxWidth().clickable { pick(sg) }.padding(horizontal = 16.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Rounded.Place, null, tint = Gold, modifier = Modifier.size(20.dp))
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(sg.title, color = Color.White, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (sg.subtitle.isNotBlank())
+                                Text(sg.subtitle, color = Dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if (suggestions.isEmpty()) {
+                    Text(if (searchFailed) "Sin conexión para sugerir direcciones" else "Sin sugerencias",
+                        color = Dim, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                Row(
+                    Modifier.fillMaxWidth().clickable { focus.clearFocus(); Navigator.searchIn(context, query.trim()) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = Dim, modifier = Modifier.size(20.dp))
+                    Text(
+                        "Buscar «${query.trim()}» en ${if (navigator == Prefs.Navigator.WAZE) "Waze" else "Maps"}",
+                        color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 12.dp),
+                    )
+                }
+            }
+        }
 
         if (!notifAccess || !overlay || !location) {
             Section("Para empezar")
@@ -135,21 +227,6 @@ private fun Home() {
                     )
                 }
             }
-        }
-
-        Section("¿A dónde vamos?")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = query, onValueChange = { query = it }, singleLine = true,
-                placeholder = { Text("Dirección o lugar") },
-                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = Dim) },
-                shape = RoundedCornerShape(14.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { if (query.isNotBlank()) Navigator.go(context, query.trim()) }),
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(10.dp))
-            GoButton(enabled = query.isNotBlank()) { Navigator.go(context, query.trim()) }
         }
 
         Section("Lugares")
