@@ -73,6 +73,10 @@ Hecho por **Gabriel Iván Galeano Has**
 - GitHub: [@gabigaleano](https://github.com/gabigaleano)
 - LinkedIn: [gabigaleanohas](https://www.linkedin.com/in/gabigaleanohas/)
 
+## Licencia
+
+[MIT](LICENSE): podés usar, modificar y compartir el código mencionando al autor.
+
 ---
 
 ### English
