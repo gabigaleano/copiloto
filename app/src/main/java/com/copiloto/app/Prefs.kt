@@ -20,6 +20,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("auto_widget", true)
         set(v) = sp.edit().putBoolean("auto_widget", v).apply()
 
+    /** Where the rider left the widget (top-left, px); null until moved once. */
+    var widgetPosition: Pair<Int, Int>?
+        get() = if (sp.contains("widget_x")) sp.getInt("widget_x", 0) to sp.getInt("widget_y", 0) else null
+        set(v) {
+            if (v == null) sp.edit().remove("widget_x").remove("widget_y").apply()
+            else sp.edit().putInt("widget_x", v.first).putInt("widget_y", v.second).apply()
+        }
+
     var lastLocation: Pair<Double, Double>?
         get() = if (sp.contains("lat")) sp.getFloat("lat", 0f).toDouble() to sp.getFloat("lng", 0f).toDouble() else null
         set(v) {

@@ -127,9 +127,11 @@ class WidgetService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = dp(12)
-            y = (resources.displayMetrics.heightPixels * 0.42).toInt()
+            val saved = com.copiloto.app.Prefs(this@WidgetService).widgetPosition
+            x = saved?.first ?: dp(12)
+            y = saved?.second ?: (resources.displayMetrics.heightPixels * 0.42).toInt()
         }
+        homeY = params.y
         pill = buildPill()
         card = buildCard().apply { visibility = View.GONE }
         root = FrameLayout(this).apply {
@@ -137,6 +139,7 @@ class WidgetService : Service() {
             addView(pill); addView(card)
         }
         wm.addView(root, params)
+        relayout()
         startMusicWatch()
         loadWeather()
     }
@@ -148,9 +151,33 @@ class WidgetService : Service() {
     }
 
     /** Overlay windows don't always grow with WRAP_CONTENT content changes: re-measure explicitly. */
+    /** Remembered top of the widget; the expanded card may sit higher to fit, then it comes back. */
+    private var homeY = 0
+
     private fun relayout() {
         val r = root ?: return
-        r.post { runCatching { r.requestLayout(); wm.updateViewLayout(r, params) } }
+        r.post {
+            runCatching {
+                r.requestLayout(); wm.updateViewLayout(r, params)
+                r.post { fitOnScreen() }
+            }
+        }
+    }
+
+    /** Keep the whole widget visible (e.g. the tall card opened near the bottom, or a smaller screen). */
+    private fun fitOnScreen() {
+        val r = root ?: return
+        // Overlay y is measured from below the status bar; usable height excludes both system bars.
+        val metrics = wm.currentWindowMetrics
+        val bars = metrics.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
+        val usableH = metrics.bounds.height() - bars.top - bars.bottom
+        val maxY = usableH - r.height - dp(8)
+        val y = homeY.coerceAtMost(maxY).coerceAtLeast(0)
+        val x = params.x.coerceIn(0, (metrics.bounds.width() - r.width).coerceAtLeast(0))
+        if (y != params.y || x != params.x) {
+            params.y = y; params.x = x
+            runCatching { wm.updateViewLayout(r, params) }
+        }
     }
 
     /** Drag anywhere that isn't a button; a tap (no movement) runs [onTap]. */
@@ -164,10 +191,15 @@ class WidgetService : Service() {
                     if (!moved && (abs(dx) > dp(8) || abs(dy) > dp(8))) moved = true
                     if (moved) { params.x = px + dx.toInt(); params.y = py + dy.toInt(); wm.updateViewLayout(root, params) }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) onTap() else snapToEdge()
+                MotionEvent.ACTION_UP -> if (!moved) onTap() else { snapToEdge(); remember() }
             }
             true
         }
+    }
+
+    private fun remember() {
+        homeY = params.y
+        com.copiloto.app.Prefs(this).widgetPosition = params.x to params.y
     }
 
     private fun snapToEdge() {
