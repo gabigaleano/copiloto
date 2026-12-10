@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -393,7 +395,7 @@ private fun EditPlaceDialog(
     )
 }
 
-/** Logo tile + name + one-line promise; the chip on the right shows (and toggles) the widget. */
+/** Logo tile + name; the chip on the right shows (and toggles) the widget. */
 @Composable
 private fun BrandHeader(widgetOn: Boolean, canShow: Boolean, onToggle: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -415,28 +417,25 @@ private fun BrandHeader(widgetOn: Boolean, canShow: Boolean, onToggle: () -> Uni
                 )
                 WidgetChip(widgetOn, enabled = widgetOn || canShow, onToggle)
             }
-            Text(
-                "Maps o Waze, con tu música y el clima", color = Dim, fontSize = 14.sp,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
 
-/** Pill showing whether the floating widget is on; tap to turn it on or off. */
+/** Pill showing whether the floating widget is on (gold dot, bright text) or off (grey, dim); tap toggles. */
 @Composable
 private fun WidgetChip(on: Boolean, enabled: Boolean, onToggle: () -> Unit) {
     Row(
         Modifier.clip(CircleShape).background(Surface2.copy(alpha = 0.3f))
             .border(1.dp, Surface2, CircleShape).clickable(enabled = enabled, onClick = onToggle)
+            .semantics { stateDescription = if (on) "Activo" else "Apagado" }
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(8.dp).clip(CircleShape).background(if (on) Gold else Color.White.copy(alpha = 0.25f)))
         Spacer(Modifier.width(6.dp))
         Text(
-            if (on) "Widget activo" else "Widget apagado",
-            color = if (on) Color.White.copy(alpha = 0.85f) else Dim, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            "Widget",
+            color = if (on) Color.White.copy(alpha = 0.9f) else Color.White.copy(alpha = 0.4f), fontSize = 13.sp, fontWeight = FontWeight.Medium,
         )
     }
 }
