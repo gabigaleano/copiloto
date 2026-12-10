@@ -64,8 +64,7 @@ class WidgetService : Service() {
     private lateinit var box: LinearLayout
     private lateinit var divider: View
     private lateinit var foot: View
-    /** Expanded with the weather above the song row (the widget sits low on the screen). */
-    private var expandUp = false
+    private lateinit var tab: View
     private val expanded get() = details.visibility == View.VISIBLE
     private val arts = mutableListOf<ImageView>()
     private val titles = mutableListOf<TextView>()
@@ -134,48 +133,30 @@ class WidgetService : Service() {
         }
         homeY = params.y
         pill = buildPill()
+        tab = buildTab().apply { visibility = View.GONE }
         root = FrameLayout(this).apply {
             setPadding(dp(6), dp(6), dp(6), dp(10))   // room for the shadow
-            addView(pill)
+            addView(pill); addView(tab)
         }
         wm.addView(root, params)
-        relayout()
+        setDock(com.copiloto.app.Prefs(this).widgetDock)
         startMusicWatch()
         loadWeather()
     }
 
     /** Expanding only unfolds the weather detail below; the song row stays exactly in place. */
+    /** Expanding unfolds the weather below the song row; near the bottom the widget moves up to fit. */
     private fun setExpanded(expand: Boolean) {
-        if (expand) {
-            // Unfold downward if it fits under the song row, otherwise upward; the song row stays put.
-            val r = root ?: return
-            details.measure(
-                View.MeasureSpec.makeMeasureSpec(box.width - box.paddingLeft - box.paddingRight, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
-            )
-            val spaceBelow = usableHeight() - (homeY + collapsedHeight()) - dp(8)
-            arrange(up = details.measuredHeight > spaceBelow)
-        }
         details.visibility = if (expand) View.VISIBLE else View.GONE
         relayout()
     }
 
-    /** Order the detail pieces so the divider always touches the song row. */
-    private fun arrange(up: Boolean) {
-        expandUp = up
+    private fun arrange() {
         details.removeAllViews()
-        (divider.layoutParams as LinearLayout.LayoutParams).apply {
-            topMargin = if (up) dp(10) else 0; bottomMargin = if (up) 0 else dp(10)
-        }
-        val order = if (up) listOf(foot, nowLine, hoursRow, divider) else listOf(divider, nowLine, hoursRow, foot)
-        order.forEach { details.addView(it) }
-        details.setPadding(dp(2), if (up) 0 else dp(10), dp(2), if (up) dp(10) else 0)
-        box.removeView(details)
-        if (up) box.addView(details, 0) else box.addView(details)
+        (divider.layoutParams as LinearLayout.LayoutParams).bottomMargin = dp(10)
+        listOf(divider, nowLine, hoursRow, foot).forEach { details.addView(it) }
+        details.setPadding(dp(2), dp(10), dp(2), 0)
     }
-
-    /** Height of the window without the weather detail (song row + shadow padding). */
-    private fun collapsedHeight(): Int = (root?.height ?: 0) - (if (expanded) details.height else 0)
 
     private fun usableHeight(): Int {
         val metrics = wm.currentWindowMetrics
@@ -183,10 +164,18 @@ class WidgetService : Service() {
         return metrics.bounds.height() - bars.top - bars.bottom
     }
 
-    /** Overlay windows don't always grow with WRAP_CONTENT content changes: re-measure explicitly. */
-    /** Remembered top of the widget; the expanded card may sit higher to fit, then it comes back. */
+    private fun screenWidth() = wm.currentWindowMetrics.bounds.width()
+
+    /** Lowest top position at which the whole widget (as it is now) is still on screen. */
+    private fun maxY() = (usableHeight() - (root?.height ?: 0) - dp(8)).coerceAtLeast(0)
+
+    /** Remembered top of the widget; opening it near the bottom lifts it to fit, closing brings it back. */
     private var homeY = 0
 
+    /** Hidden against a side as a small tab: -1 left, 1 right, 0 not hidden. */
+    private var dock = 0
+
+    /** Overlay windows don't always grow with WRAP_CONTENT content changes: re-measure explicitly. */
     private fun relayout() {
         val r = root ?: return
         r.post {
@@ -197,23 +186,27 @@ class WidgetService : Service() {
         }
     }
 
-    /** Keep the whole widget visible (e.g. the tall card opened near the bottom, or a smaller screen). */
+    /** Keep the widget on screen; a docked tab sticks out from its side. */
     private fun fitOnScreen() {
         val r = root ?: return
-        // Overlay y is measured from below the status bar; usable height excludes both system bars.
-        val metrics = wm.currentWindowMetrics
-        val maxY = usableHeight() - r.height - dp(8)
-        val target = if (expanded && expandUp) homeY - details.height else homeY
-        val y = target.coerceAtMost(maxY).coerceAtLeast(0)
-        val x = params.x.coerceIn(0, (metrics.bounds.width() - r.width).coerceAtLeast(0))
+        val y = homeY.coerceIn(0, maxY())
+        val w = screenWidth()
+        val x = when (dock) {
+            -1 -> -dp(14)                       // half tucked behind the left edge
+            1 -> w - r.width + dp(14)
+            else -> params.x.coerceIn(0, (w - r.width).coerceAtLeast(0))
+        }
         if (y != params.y || x != params.x) {
             params.y = y; params.x = x
             runCatching { wm.updateViewLayout(r, params) }
         }
     }
 
-    /** Drag anywhere that isn't a button; a tap (no movement) runs [onTap]. */
-    private fun draggable(v: View, onTap: () -> Unit) {
+    /**
+     * Drag anywhere that isn't a button; a tap (no movement) runs [onTap]. Vertical movement stops
+     * where the widget would leave the screen; pushed far enough past a side, it hides as a tab.
+     */
+    private fun draggable(v: View, isTab: Boolean = false, onTap: () -> Unit) {
         var sx = 0f; var sy = 0f; var px = 0; var py = 0; var moved = false
         v.setOnTouchListener { _, e ->
             when (e.actionMasked) {
@@ -221,28 +214,68 @@ class WidgetService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = e.rawX - sx; val dy = e.rawY - sy
                     if (!moved && (abs(dx) > dp(8) || abs(dy) > dp(8))) moved = true
-                    if (moved) { params.x = px + dx.toInt(); params.y = py + dy.toInt(); wm.updateViewLayout(root, params) }
+                    if (moved) {
+                        if (!isTab) params.x = px + dx.toInt()
+                        params.y = (py + dy.toInt()).coerceIn(0, maxY())
+                        wm.updateViewLayout(root, params)
+                    }
                 }
-                MotionEvent.ACTION_UP -> if (!moved) onTap() else { snapToEdge(); remember() }
+                MotionEvent.ACTION_UP -> when {
+                    !moved -> onTap()
+                    isTab -> remember()
+                    else -> {
+                        val w = root?.width ?: 0
+                        val hiddenLeft = -params.x
+                        val hiddenRight = params.x + w - screenWidth()
+                        when {
+                            hiddenLeft > w * 0.3 -> setDock(-1)
+                            hiddenRight > w * 0.3 -> setDock(1)
+                            else -> snapToEdge()
+                        }
+                        remember()
+                    }
+                }
             }
             true
         }
     }
 
+    private fun setDock(side: Int) {
+        val wasDocked = dock != 0
+        dock = side
+        if (side != 0) details.visibility = View.GONE
+        box.visibility = if (side == 0) View.VISIBLE else View.GONE
+        tab.visibility = if (side == 0) View.GONE else View.VISIBLE
+        if (side == 0 && wasDocked) params.x = if (params.x < screenWidth() / 2) dp(6) else screenWidth()   // fit clamps to the edge
+        relayout()
+    }
+
     private fun remember() {
-        // homeY is where the song row's box starts, even when the weather is unfolded above it.
-        val rowTop = if (expanded && expandUp) params.y + details.height else params.y
-        homeY = rowTop.coerceIn(0, (usableHeight() - collapsedHeight() - dp(8)).coerceAtLeast(0))
-        com.copiloto.app.Prefs(this).widgetPosition = params.x to homeY
-        // Dropped while open: unfold again toward wherever there is room now.
-        if (expanded) setExpanded(true)
+        homeY = params.y
+        val p = com.copiloto.app.Prefs(this)
+        p.widgetPosition = params.x to homeY
+        p.widgetDock = dock
     }
 
     private fun snapToEdge() {
         val w = root?.width ?: return
-        val screen = resources.displayMetrics.widthPixels
+        val screen = screenWidth()
         params.x = if (params.x + w / 2 < screen / 2) dp(6) else screen - w - dp(6)
         wm.updateViewLayout(root, params)
+    }
+
+    /** The hidden state: just the cover art on a small tab; tap to bring the widget back. */
+    private fun buildTab(): View {
+        val t = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(6), dp(6), dp(6))
+            background = bg(Color.rgb(24, 24, 26), 16, stroke = true)
+            elevation = dp(6).toFloat()
+            layoutParams = FrameLayout.LayoutParams(-2, -2)
+        }
+        t.addView(art(44, 12))
+        draggable(t, isTab = true) { setDock(0); remember() }
+        return t
     }
 
     // ── Views ───────────────────────────────────────────────────────────────
@@ -318,7 +351,7 @@ class WidgetService : Service() {
         box.addView(row)
         details = buildDetails().apply { visibility = View.GONE }
         box.addView(details)
-        arrange(up = false)
+        arrange()
         draggable(box) { setExpanded(details.visibility != View.VISIBLE) }
         return box
     }

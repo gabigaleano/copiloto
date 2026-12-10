@@ -28,6 +28,11 @@ class Prefs(context: Context) {
             else sp.edit().putInt("widget_x", v.first).putInt("widget_y", v.second).apply()
         }
 
+    /** Widget hidden against a side: -1 left, 1 right, 0 visible. */
+    var widgetDock: Int
+        get() = sp.getInt("widget_dock", 0)
+        set(v) = sp.edit().putInt("widget_dock", v).apply()
+
     var lastLocation: Pair<Double, Double>?
         get() = if (sp.contains("lat")) sp.getFloat("lat", 0f).toDouble() to sp.getFloat("lng", 0f).toDouble() else null
         set(v) {
