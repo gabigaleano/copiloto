@@ -5,3 +5,6 @@ local.properties
 *.iml
 .kotlin/
 .superdesign/tmp/
+keystore.properties
+*.jks
+*.keystore
