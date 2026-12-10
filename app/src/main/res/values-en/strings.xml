@@ -73,4 +73,6 @@
     <string name="music">Music</string>
     <string name="no_song">Nothing playing</string>
     <string name="no_weather">No connection or no location</string>
+    <string name="contact">Contact</string>
+    <string name="made_by">Made by %1$s</string>
 </resources>

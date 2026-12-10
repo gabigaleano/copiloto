@@ -68,7 +68,10 @@ y corré `./gradlew :app:assembleRelease`.
 
 ## Contacto
 
-Hecho por Gabi Galeano · [GitHub](https://github.com/gabigaleano)
+Hecho por **Gabriel Iván Galeano Has**
+
+- GitHub: [@gabigaleano](https://github.com/gabigaleano)
+- LinkedIn: [gabigaleanohas](https://www.linkedin.com/in/gabigaleanohas/)
 
 ---
 

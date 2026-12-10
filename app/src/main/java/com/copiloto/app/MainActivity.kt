@@ -298,6 +298,7 @@ private fun Home() {
             }
         }
         if (Build.VERSION.SDK_INT >= 33) LanguagePicker()
+        Contact()
         Spacer(Modifier.height(32.dp))
     }
 
@@ -492,6 +493,34 @@ private fun LanguagePicker() {
                         else android.os.LocaleList.forLanguageTags(t)
                     },
                 )
+            }
+        }
+    }
+}
+
+private const val AUTHOR = "Gabriel Iván Galeano Has"
+private const val GITHUB_URL = "https://github.com/gabigaleano"
+private const val LINKEDIN_URL = "https://www.linkedin.com/in/gabigaleanohas/"
+
+/** Who made it, with links to GitHub and LinkedIn. */
+@Composable
+private fun Contact() {
+    val context = LocalContext.current
+    fun open(url: String) = runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    Section(stringResource(R.string.contact))
+    Text(stringResource(R.string.made_by, AUTHOR), color = Dim, fontSize = 14.sp)
+    Spacer(Modifier.height(10.dp))
+    Card {
+        for ((i, link) in listOf("GitHub" to GITHUB_URL, "LinkedIn" to LINKEDIN_URL).withIndex()) {
+            if (i > 0) HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+            Row(
+                Modifier.fillMaxWidth().clickable { open(link.second) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(link.first, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, tint = Dim, modifier = Modifier.size(18.dp))
             }
         }
     }
