@@ -60,7 +60,13 @@ class WidgetService : Service() {
     private lateinit var params: WindowManager.LayoutParams
 
     private lateinit var pill: View
-    private lateinit var details: View
+    private lateinit var details: LinearLayout
+    private lateinit var box: LinearLayout
+    private lateinit var divider: View
+    private lateinit var foot: View
+    /** Expanded with the weather above the song row (the widget sits low on the screen). */
+    private var expandUp = false
+    private val expanded get() = details.visibility == View.VISIBLE
     private val arts = mutableListOf<ImageView>()
     private val titles = mutableListOf<TextView>()
     private val subtitles = mutableListOf<TextView>()
@@ -139,9 +145,39 @@ class WidgetService : Service() {
     }
 
     /** Expanding only unfolds the weather detail below; the song row stays exactly in place. */
-    private fun setExpanded(expanded: Boolean) {
-        details.visibility = if (expanded) View.VISIBLE else View.GONE
+    private fun setExpanded(expand: Boolean) {
+        if (expand) {
+            // Unfold downward if it fits under the song row, otherwise upward; the song row stays put.
+            val r = root ?: return
+            details.measure(
+                View.MeasureSpec.makeMeasureSpec(box.width - box.paddingLeft - box.paddingRight, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            val spaceBelow = usableHeight() - (homeY + r.height) - dp(8)
+            arrange(up = details.measuredHeight > spaceBelow)
+        }
+        details.visibility = if (expand) View.VISIBLE else View.GONE
         relayout()
+    }
+
+    /** Order the detail pieces so the divider always touches the song row. */
+    private fun arrange(up: Boolean) {
+        expandUp = up
+        details.removeAllViews()
+        (divider.layoutParams as LinearLayout.LayoutParams).apply {
+            topMargin = if (up) dp(10) else 0; bottomMargin = if (up) 0 else dp(10)
+        }
+        val order = if (up) listOf(foot, nowLine, hoursRow, divider) else listOf(divider, nowLine, hoursRow, foot)
+        order.forEach { details.addView(it) }
+        details.setPadding(dp(2), if (up) 0 else dp(10), dp(2), if (up) dp(10) else 0)
+        box.removeView(details)
+        if (up) box.addView(details, 0) else box.addView(details)
+    }
+
+    private fun usableHeight(): Int {
+        val metrics = wm.currentWindowMetrics
+        val bars = metrics.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
+        return metrics.bounds.height() - bars.top - bars.bottom
     }
 
     /** Overlay windows don't always grow with WRAP_CONTENT content changes: re-measure explicitly. */
@@ -163,10 +199,9 @@ class WidgetService : Service() {
         val r = root ?: return
         // Overlay y is measured from below the status bar; usable height excludes both system bars.
         val metrics = wm.currentWindowMetrics
-        val bars = metrics.windowInsets.getInsets(android.view.WindowInsets.Type.systemBars())
-        val usableH = metrics.bounds.height() - bars.top - bars.bottom
-        val maxY = usableH - r.height - dp(8)
-        val y = homeY.coerceAtMost(maxY).coerceAtLeast(0)
+        val maxY = usableHeight() - r.height - dp(8)
+        val target = if (expanded && expandUp) homeY - details.height else homeY
+        val y = target.coerceAtMost(maxY).coerceAtLeast(0)
         val x = params.x.coerceIn(0, (metrics.bounds.width() - r.width).coerceAtLeast(0))
         if (y != params.y || x != params.x) {
             params.y = y; params.x = x
@@ -192,8 +227,9 @@ class WidgetService : Service() {
     }
 
     private fun remember() {
-        homeY = params.y
-        com.copiloto.app.Prefs(this).widgetPosition = params.x to params.y
+        // homeY is where the song row's box starts, even when the weather is unfolded above it.
+        homeY = if (expanded && expandUp) params.y + details.height else params.y
+        com.copiloto.app.Prefs(this).widgetPosition = params.x to homeY
     }
 
     private fun snapToEdge() {
@@ -236,7 +272,7 @@ class WidgetService : Service() {
         // Song row (art, title, play/next, progress, weather summary) is the same collapsed or
         // expanded; expanding adds the weather detail underneath. Tap toggles, drag moves.
         val width = minOf(resources.displayMetrics.widthPixels - dp(36), dp(360))
-        val box = LinearLayout(this).apply {
+        box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = bg(Color.rgb(24, 24, 26), 24, stroke = true)
@@ -276,25 +312,22 @@ class WidgetService : Service() {
         box.addView(row)
         details = buildDetails().apply { visibility = View.GONE }
         box.addView(details)
+        arrange(up = false)
         draggable(box) { setExpanded(details.visibility != View.VISIBLE) }
         return box
     }
 
     /** Weather detail: feels-like, wind, today's range, then the next hours. */
-    private fun buildDetails(): View {
-        val d = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(2), dp(10), dp(2), 0)
-        }
-        d.addView(View(this).apply {
+    private fun buildDetails(): LinearLayout {
+        val d = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        divider = View(this).apply {
             setBackgroundColor(Color.argb(30, 255, 255, 255))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(10) }
-        })
+            layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+        }
         nowLine = text(12.5f, Color.argb(170, 255, 255, 255)).apply { maxLines = 2; ellipsize = null }
-        d.addView(nowLine)
-        hoursRow = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
-        d.addView(hoursRow)
-        val foot = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
+        hoursRow = LinearLayout(this).apply { setPadding(0, dp(8), 0, dp(8)) }
+        val foot = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        this.foot = foot
         foot.addView(TextView(this).apply {
             text = "Actualizar"; textSize = 12f; setTextColor(Color.argb(150, 255, 255, 255))
             setPadding(dp(4), dp(6), dp(12), dp(6))
@@ -306,7 +339,6 @@ class WidgetService : Service() {
             setPadding(dp(12), dp(6), dp(4), dp(6))
             setOnClickListener { stopSelf() }
         })
-        d.addView(foot)
         return d
     }
 

@@ -45,7 +45,7 @@ object Weather {
             val r = runCatching {
                 val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lng" +
                     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
-                    "&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=6" +
+                    "&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=8" +
                     "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto")
                 val conn = (url.openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 6000 }
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
@@ -63,8 +63,14 @@ object Weather {
                     min = r(day.getJSONArray("temperature_2m_min").getDouble(0)),
                     max = r(day.getJSONArray("temperature_2m_max").getDouble(0)),
                     rainToday = day.getJSONArray("precipitation_probability_max").optInt(0),
-                    hours = (1 until t.length()).map {
-                        Hour(t.getString(it).takeLast(5), Math.round(tp.getDouble(it)).toInt(), rp.optInt(it), wc.optInt(it))
+                    // Skip hours less than ~45 min away: at 23:30 the 00:00 slot is just "now" again.
+                    hours = run {
+                        val now = java.time.LocalDateTime.parse(cur.getString("time"))
+                        (0 until t.length()).filter {
+                            java.time.Duration.between(now, java.time.LocalDateTime.parse(t.getString(it))).toMinutes() >= 45
+                        }.take(5).map {
+                            Hour(t.getString(it).takeLast(5), Math.round(tp.getDouble(it)).toInt(), rp.optInt(it), wc.optInt(it))
+                        }
                     },
                 )
             }.getOrNull()
