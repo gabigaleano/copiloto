@@ -13,7 +13,10 @@ import kotlin.concurrent.thread
 /** Open-Meteo (free, no key). Coordinates rounded to ~1 km before they leave the phone. */
 object Weather {
     data class Hour(val time: String, val temp: Int, val rain: Int, val code: Int)
-    data class Now(val temp: Int, val code: Int, val wind: Int, val hours: List<Hour>)
+    data class Now(
+        val temp: Int, val feels: Int, val code: Int, val wind: Int,
+        val min: Int, val max: Int, val rainToday: Int, val hours: List<Hour>,
+    )
 
     /**
      * Last coarse position (~1 km). Android denies location to a service started from the
@@ -41,18 +44,25 @@ object Weather {
         thread {
             val r = runCatching {
                 val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lng" +
-                    "&current=temperature_2m,weather_code,wind_speed_10m" +
-                    "&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=4&timezone=auto")
+                    "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
+                    "&hourly=temperature_2m,precipitation_probability,weather_code&forecast_hours=6" +
+                    "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto")
                 val conn = (url.openConnection() as HttpURLConnection).apply { connectTimeout = 6000; readTimeout = 6000 }
                 val json = JSONObject(conn.inputStream.bufferedReader().readText())
                 val cur = json.getJSONObject("current")
                 val h = json.getJSONObject("hourly")
                 val t = h.getJSONArray("time"); val tp = h.getJSONArray("temperature_2m")
                 val rp = h.getJSONArray("precipitation_probability"); val wc = h.getJSONArray("weather_code")
+                val day = json.getJSONObject("daily")
+                fun r(v: Double) = Math.round(v).toInt()
                 Now(
-                    temp = Math.round(cur.getDouble("temperature_2m")).toInt(),
+                    temp = r(cur.getDouble("temperature_2m")),
+                    feels = r(cur.getDouble("apparent_temperature")),
                     code = cur.getInt("weather_code"),
-                    wind = Math.round(cur.getDouble("wind_speed_10m")).toInt(),
+                    wind = r(cur.getDouble("wind_speed_10m")),
+                    min = r(day.getJSONArray("temperature_2m_min").getDouble(0)),
+                    max = r(day.getJSONArray("temperature_2m_max").getDouble(0)),
+                    rainToday = day.getJSONArray("precipitation_probability_max").optInt(0),
                     hours = (1 until t.length()).map {
                         Hour(t.getString(it).takeLast(5), Math.round(tp.getDouble(it)).toInt(), rp.optInt(it), wc.optInt(it))
                     },

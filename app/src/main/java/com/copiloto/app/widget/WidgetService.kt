@@ -38,7 +38,7 @@ import kotlin.math.abs
 
 /**
  * Floating "ride mode" widget drawn over Maps / Waze: a draggable pill (song + play/next + temp)
- * that expands into a card (big controls + hourly weather). Plain views, no dependencies.
+ * that unfolds the weather detail underneath when tapped. Plain views, no dependencies.
  */
 class WidgetService : Service() {
     companion object {
@@ -60,20 +60,15 @@ class WidgetService : Service() {
     private lateinit var params: WindowManager.LayoutParams
 
     private lateinit var pill: View
-    private lateinit var card: View
+    private lateinit var details: View
     private val arts = mutableListOf<ImageView>()
     private val titles = mutableListOf<TextView>()
     private val subtitles = mutableListOf<TextView>()
     private val playButtons = mutableListOf<ImageView>()
     private lateinit var pillTemp: TextView
-    private lateinit var cardTemp: TextView
-    private lateinit var cardSky: TextView
+    private lateinit var nowLine: TextView
     private lateinit var hoursRow: LinearLayout
     private lateinit var pillProgress: ProgressLine
-    private lateinit var cardProgress: ProgressLine
-    private lateinit var cardProgressBox: LinearLayout
-    private lateinit var cardElapsed: TextView
-    private lateinit var cardTotal: TextView
     private var lastArt: Bitmap? = null
     private var guessPlaying = false
 
@@ -133,10 +128,9 @@ class WidgetService : Service() {
         }
         homeY = params.y
         pill = buildPill()
-        card = buildCard().apply { visibility = View.GONE }
         root = FrameLayout(this).apply {
             setPadding(dp(6), dp(6), dp(6), dp(10))   // room for the shadow
-            addView(pill); addView(card)
+            addView(pill)
         }
         wm.addView(root, params)
         relayout()
@@ -144,9 +138,9 @@ class WidgetService : Service() {
         loadWeather()
     }
 
+    /** Expanding only unfolds the weather detail below; the song row stays exactly in place. */
     private fun setExpanded(expanded: Boolean) {
-        pill.visibility = if (expanded) View.GONE else View.VISIBLE
-        card.visibility = if (expanded) View.VISIBLE else View.GONE
+        details.visibility = if (expanded) View.VISIBLE else View.GONE
         relayout()
     }
 
@@ -239,16 +233,19 @@ class WidgetService : Service() {
     }
 
     private fun buildPill(): View {
-        // Two rows: song + controls on top, weather underneath; the title gets the full width
-        // and scrolls (marquee) when it is still too long.
+        // Song row (art, title, play/next, progress, weather summary) is the same collapsed or
+        // expanded; expanding adds the weather detail underneath. Tap toggles, drag moves.
         val width = minOf(resources.displayMetrics.widthPixels - dp(36), dp(360))
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(8), dp(8), dp(8))
             background = bg(Color.rgb(24, 24, 26), 24, stroke = true)
             elevation = dp(6).toFloat()
             layoutParams = FrameLayout.LayoutParams(width, -2)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
         row.addView(art(72, 16))
         val right = LinearLayout(this).apply {
@@ -276,90 +273,41 @@ class WidgetService : Service() {
         pillTemp = text(13.5f, Color.argb(220, 255, 255, 255)).apply { text = "Cargando clima…" }
         right.addView(pillTemp)
         row.addView(right)
-        draggable(row) { setExpanded(true) }
-        return row
+        box.addView(row)
+        details = buildDetails().apply { visibility = View.GONE }
+        box.addView(details)
+        draggable(box) { setExpanded(details.visibility != View.VISIBLE) }
+        return box
     }
 
-    private fun buildCard(): View {
-        val c = LinearLayout(this).apply {
+    /** Weather detail: feels-like, wind, today's range, then the next hours. */
+    private fun buildDetails(): View {
+        val d = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = bg(Color.rgb(24, 24, 26), 26, stroke = true)
-            elevation = dp(8).toFloat()
-            layoutParams = FrameLayout.LayoutParams(dp(300), -2)
+            setPadding(dp(2), dp(10), dp(2), 0)
         }
-        // Header: art + song + collapse
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(art(60, 12))
-        val col = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), 0, dp(4), 0)
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
-        }
-        col.addView(text(16f, Color.WHITE, bold = true).also { titles += it })
-        col.addView(text(13f, Color.argb(150, 255, 255, 255)).also { subtitles += it })
-        head.addView(col)
-        head.addView(icon(R.drawable.ic_collapse, 36, 6, Color.argb(180, 255, 255, 255), bg(Color.argb(30, 255, 255, 255), 18)) {
-            setExpanded(false)
-        }.apply { rotation = 180f })
-        c.addView(head)
-
-        // Progress: draggable line + elapsed / total
-        cardProgressBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(10), 0, 0)
-        }
-        cardProgress = ProgressLine(this, 4f).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(22))
-            onSeek = { f -> seekTo(f) }
-        }
-        cardProgressBox.addView(cardProgress)
-        val times = LinearLayout(this)
-        cardElapsed = text(11.5f, Color.argb(140, 255, 255, 255)).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        cardTotal = text(11.5f, Color.argb(140, 255, 255, 255))
-        times.addView(cardElapsed); times.addView(cardTotal)
-        cardProgressBox.addView(times)
-        c.addView(cardProgressBox)
-
-        // Controls
-        val ctl = LinearLayout(this).apply {
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(14))
-        }
-        ctl.addView(icon(R.drawable.ic_prev, 52, 12, Color.WHITE) { prev() })
-        ctl.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(20), 1) })
-        ctl.addView(icon(R.drawable.ic_play, 64, 16, Color.BLACK, bg(gold, 32)) { playPause() }.also { playButtons += it })
-        ctl.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(20), 1) })
-        ctl.addView(icon(R.drawable.ic_next, 52, 12, Color.WHITE) { next() })
-        c.addView(ctl)
-
-        c.addView(View(this).apply {
+        d.addView(View(this).apply {
             setBackgroundColor(Color.argb(30, 255, 255, 255))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(1))
+            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { bottomMargin = dp(10) }
         })
-
-        // Weather now + next hours
-        val now = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, dp(8)) }
-        cardTemp = TextView(this).apply {
-            textSize = 34f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-light", Typeface.NORMAL); text = "—"
-        }
-        now.addView(cardTemp)
-        cardSky = text(13f, Color.argb(170, 255, 255, 255)).apply {
-            maxLines = 2; setPadding(dp(12), 0, 0, 0)
-            setOnClickListener { loadWeather() }
-        }
-        now.addView(cardSky)
-        c.addView(now)
-        hoursRow = LinearLayout(this)
-        c.addView(hoursRow)
-
-        c.addView(TextView(this).apply {
-            text = "Cerrar widget"; textSize = 13f; setTextColor(Color.rgb(255, 105, 97)); gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(4))
+        nowLine = text(12.5f, Color.argb(170, 255, 255, 255)).apply { maxLines = 2; ellipsize = null }
+        d.addView(nowLine)
+        hoursRow = LinearLayout(this).apply { setPadding(0, dp(8), 0, 0) }
+        d.addView(hoursRow)
+        val foot = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(8), 0, 0) }
+        foot.addView(TextView(this).apply {
+            text = "Actualizar"; textSize = 12f; setTextColor(Color.argb(150, 255, 255, 255))
+            setPadding(dp(4), dp(6), dp(12), dp(6))
+            setOnClickListener { pillTemp.text = "Actualizando…"; loadWeather() }
+        })
+        foot.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        foot.addView(TextView(this).apply {
+            text = "Cerrar widget"; textSize = 12f; setTextColor(Color.rgb(255, 105, 97))
+            setPadding(dp(12), dp(6), dp(4), dp(6))
             setOnClickListener { stopSelf() }
         })
-        draggable(c) {}
-        return c
+        d.addView(foot)
+        return d
     }
 
     // ── Music ───────────────────────────────────────────────────────────────
@@ -424,7 +372,6 @@ class WidgetService : Service() {
     }
 
     private fun next() { controller()?.transportControls?.skipToNext() ?: key(KeyEvent.KEYCODE_MEDIA_NEXT) }
-    private fun prev() { controller()?.transportControls?.skipToPrevious() ?: key(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
 
     private fun refreshMusic() {
         val c = controller()
@@ -476,30 +423,7 @@ class WidgetService : Service() {
         val c = current
         val dur = c?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
         val pos = c?.let { positionMs(it) }
-        if (c == null || dur <= 0L || pos == null) {
-            pillProgress.fraction = 0f
-            cardProgressBox.visibility = View.GONE
-            return
-        }
-        val p = pos.coerceIn(0L, dur)
-        val f = p.toFloat() / dur
-        pillProgress.fraction = f
-        cardProgress.fraction = f
-        cardProgress.onSeek = if (c.playbackState?.actions?.and(PlaybackState.ACTION_SEEK_TO) != 0L) { x -> seekTo(x) } else null
-        cardElapsed.text = clock(p)
-        cardTotal.text = clock(dur)
-        if (cardProgressBox.visibility != View.VISIBLE) { cardProgressBox.visibility = View.VISIBLE; relayout() }
-    }
-
-    private fun seekTo(f: Float) {
-        val c = current ?: return
-        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: return
-        if (dur > 0) c.transportControls.seekTo((dur * f).toLong())
-    }
-
-    private fun clock(ms: Long): String {
-        val s = ms / 1000
-        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
+        pillProgress.fraction = if (c == null || dur <= 0L || pos == null) 0f else pos.coerceIn(0L, dur).toFloat() / dur
     }
 
     // ── Weather ─────────────────────────────────────────────────────────────
@@ -510,24 +434,27 @@ class WidgetService : Service() {
         ui.removeCallbacks(weatherTick)
         ui.postDelayed(weatherTick, 15 * 60_000L)
         Weather.load(this) { w ->
-            if (w == null) { pillTemp.text = "Sin datos de clima"; cardSky.text = "Sin datos de clima\nTocá para reintentar"; return@load }
+            if (w == null) {
+                pillTemp.text = "Sin datos de clima"
+                nowLine.text = "Sin conexión o sin ubicación. Tocá Actualizar para reintentar."
+                return@load
+            }
             val nextRain = w.hours.firstOrNull()?.rain
             pillTemp.text = "${Weather.icon(w.code)}  ${w.temp}°  ${Weather.describe(w.code)}" +
                 (if (nextRain != null) "  ·  💧$nextRain%" else "")
-            cardTemp.text = "${w.temp}°"
-            cardSky.text = "${Weather.icon(w.code)} ${Weather.describe(w.code)}\nViento ${w.wind} km/h"
+            nowLine.text = "Sensación ${w.feels}°  ·  Viento ${w.wind} km/h\nHoy ${w.min}° / ${w.max}°  ·  Lluvia ${w.rainToday}%"
             hoursRow.removeAllViews()
-            for (h in w.hours) {
+            w.hours.forEachIndexed { i, h ->
                 val cell = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                    setPadding(0, dp(8), 0, dp(8))
-                    background = bg(Color.argb(18, 255, 255, 255), 12)
-                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(6) }
+                    setPadding(0, dp(6), 0, dp(6))
+                    background = bg(Color.argb(18, 255, 255, 255), 10)
+                    layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { if (i < w.hours.lastIndex) marginEnd = dp(5) }
                 }
-                cell.addView(text(12f, Color.argb(150, 255, 255, 255)).apply { text = h.time; gravity = Gravity.CENTER })
-                cell.addView(text(18f, Color.WHITE).apply { text = Weather.icon(h.code); gravity = Gravity.CENTER })
-                cell.addView(text(14f, Color.WHITE, bold = true).apply { text = "${h.temp}°"; gravity = Gravity.CENTER })
-                cell.addView(text(11f, if (h.rain >= 50) Color.rgb(100, 170, 255) else Color.argb(120, 255, 255, 255)).apply {
+                cell.addView(text(11f, Color.argb(150, 255, 255, 255)).apply { text = h.time; gravity = Gravity.CENTER })
+                cell.addView(text(15f, Color.WHITE).apply { text = Weather.icon(h.code); gravity = Gravity.CENTER })
+                cell.addView(text(13f, Color.WHITE, bold = true).apply { text = "${h.temp}°"; gravity = Gravity.CENTER })
+                cell.addView(text(10.5f, if (h.rain >= 50) Color.rgb(100, 170, 255) else Color.argb(120, 255, 255, 255)).apply {
                     text = "💧${h.rain}%"; gravity = Gravity.CENTER
                 })
                 hoursRow.addView(cell)
