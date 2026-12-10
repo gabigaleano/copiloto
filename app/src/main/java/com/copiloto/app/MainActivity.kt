@@ -460,23 +460,38 @@ private fun LanguagePicker() {
     val context = LocalContext.current
     val lm = remember { context.getSystemService(android.app.LocaleManager::class.java) }
     var tag by remember { mutableStateOf(lm.applicationLocales.toLanguageTags().substringBefore('-')) }
+    val options = listOf("" to stringResource(R.string.language_default), "es" to "Español", "en" to "English")
+    var open by remember { mutableStateOf(false) }
+    var fieldWidth by remember { mutableIntStateOf(0) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
     Section(stringResource(R.string.language))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        // Language names stay in their own language so they're findable whatever is on screen.
-        for ((t, label) in listOf("" to stringResource(R.string.language_default), "es" to "Español", "en" to "English")) {
-            val on = t == tag
-            Box(
-                Modifier.weight(if (t.isEmpty()) 1.5f else 1f).height(46.dp).clip(RoundedCornerShape(14.dp))
-                    .background(if (on) Gold.copy(alpha = 0.16f) else Surface)
-                    .then(if (on) Modifier.border(1.5.dp, Gold, RoundedCornerShape(14.dp)) else Modifier)
-                    .clickable {
+    Box {
+        Row(
+            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(14.dp)).background(Surface)
+                .onGloballyPositioned { fieldWidth = it.size.width }
+                .clickable { open = true }.padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(options.first { it.first == tag }.second, color = Color.White, fontSize = 15.sp, modifier = Modifier.weight(1f))
+            Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = Dim)
+        }
+        DropdownMenu(
+            expanded = open, onDismissRequest = { open = false },
+            containerColor = Surface2, shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.width(with(density) { fieldWidth.toDp() }),
+        ) {
+            // Language names stay in their own language so they're findable whatever is on screen.
+            for ((t, label) in options) {
+                DropdownMenuItem(
+                    text = { Text(label, color = if (t == tag) Gold else Color.White, fontSize = 15.sp) },
+                    trailingIcon = { if (t == tag) Icon(Icons.Rounded.Check, null, tint = Gold) },
+                    onClick = {
+                        open = false
                         tag = t
                         lm.applicationLocales = if (t.isEmpty()) android.os.LocaleList.getEmptyLocaleList()
                         else android.os.LocaleList.forLanguageTags(t)
                     },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(label, color = if (on) Gold else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+                )
             }
         }
     }
