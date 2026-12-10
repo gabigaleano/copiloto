@@ -69,6 +69,11 @@ class WidgetService : Service() {
     private lateinit var cardTemp: TextView
     private lateinit var cardSky: TextView
     private lateinit var hoursRow: LinearLayout
+    private lateinit var pillProgress: ProgressLine
+    private lateinit var cardProgress: ProgressLine
+    private lateinit var cardProgressBox: LinearLayout
+    private lateinit var cardElapsed: TextView
+    private lateinit var cardTotal: TextView
     private var lastArt: Bitmap? = null
     private var guessPlaying = false
 
@@ -232,10 +237,10 @@ class WidgetService : Service() {
         top.addView(icon(R.drawable.ic_play, 40, 9, Color.BLACK, bg(gold, 20)) { playPause() }.also { playButtons += it })
         top.addView(icon(R.drawable.ic_next, 40, 8, Color.WHITE) { next() })
         right.addView(top)
-        right.addView(View(this).apply {
-            setBackgroundColor(Color.argb(30, 255, 255, 255))
-            layoutParams = LinearLayout.LayoutParams(-1, dp(1)).apply { topMargin = dp(7); bottomMargin = dp(6) }
-        })
+        pillProgress = ProgressLine(this, 3f).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(3)).apply { topMargin = dp(7); bottomMargin = dp(6) }
+        }
+        right.addView(pillProgress)
         pillTemp = text(13.5f, Color.argb(220, 255, 255, 255)).apply { text = "Cargando clima…" }
         right.addView(pillTemp)
         row.addView(right)
@@ -266,6 +271,23 @@ class WidgetService : Service() {
             setExpanded(false)
         }.apply { rotation = 180f })
         c.addView(head)
+
+        // Progress: draggable line + elapsed / total
+        cardProgressBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        cardProgress = ProgressLine(this, 4f).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, dp(22))
+            onSeek = { f -> seekTo(f) }
+        }
+        cardProgressBox.addView(cardProgress)
+        val times = LinearLayout(this)
+        cardElapsed = text(11.5f, Color.argb(140, 255, 255, 255)).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        cardTotal = text(11.5f, Color.argb(140, 255, 255, 255))
+        times.addView(cardElapsed); times.addView(cardTotal)
+        cardProgressBox.addView(times)
+        c.addView(cardProgressBox)
 
         // Controls
         val ctl = LinearLayout(this).apply {
@@ -384,6 +406,11 @@ class WidgetService : Service() {
         titles.forEach { it.text = title ?: "Música" }
         subtitles.forEach { it.text = artist ?: appName ?: "Sin canción" }
         playButtons.forEach { it.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play) }
+        // The position only advances on screen: PlaybackState gives position + timestamp + speed,
+        // so a 1 s display tick while playing is enough (no queries to the player).
+        ui.removeCallbacks(progressTick)
+        updateProgress()
+        if (c?.playbackState?.state == PlaybackState.STATE_PLAYING) ui.postDelayed(progressTick, 1000)
         val bmp = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         if (bmp !== lastArt || arts.first().drawable == null) {
@@ -396,6 +423,51 @@ class WidgetService : Service() {
                 }
             }
         }
+    }
+
+    private val progressTick = object : Runnable {
+        override fun run() {
+            updateProgress()
+            if (current?.playbackState?.state == PlaybackState.STATE_PLAYING) ui.postDelayed(this, 1000)
+        }
+    }
+
+    private fun positionMs(c: MediaController): Long? {
+        val st = c.playbackState ?: return null
+        if (st.position < 0) return null
+        if (st.state != PlaybackState.STATE_PLAYING) return st.position
+        val since = android.os.SystemClock.elapsedRealtime() - st.lastPositionUpdateTime
+        return st.position + (since * st.playbackSpeed).toLong()
+    }
+
+    private fun updateProgress() {
+        val c = current
+        val dur = c?.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
+        val pos = c?.let { positionMs(it) }
+        if (c == null || dur <= 0L || pos == null) {
+            pillProgress.fraction = 0f
+            cardProgressBox.visibility = View.GONE
+            return
+        }
+        val p = pos.coerceIn(0L, dur)
+        val f = p.toFloat() / dur
+        pillProgress.fraction = f
+        cardProgress.fraction = f
+        cardProgress.onSeek = if (c.playbackState?.actions?.and(PlaybackState.ACTION_SEEK_TO) != 0L) { x -> seekTo(x) } else null
+        cardElapsed.text = clock(p)
+        cardTotal.text = clock(dur)
+        if (cardProgressBox.visibility != View.VISIBLE) { cardProgressBox.visibility = View.VISIBLE; relayout() }
+    }
+
+    private fun seekTo(f: Float) {
+        val c = current ?: return
+        val dur = c.metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: return
+        if (dur > 0) c.transportControls.seekTo((dur * f).toLong())
+    }
+
+    private fun clock(ms: Long): String {
+        val s = ms / 1000
+        return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
     }
 
     // ── Weather ─────────────────────────────────────────────────────────────
