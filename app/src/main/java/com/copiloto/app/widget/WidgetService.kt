@@ -153,7 +153,7 @@ class WidgetService : Service() {
                 View.MeasureSpec.makeMeasureSpec(box.width - box.paddingLeft - box.paddingRight, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
-            val spaceBelow = usableHeight() - (homeY + r.height) - dp(8)
+            val spaceBelow = usableHeight() - (homeY + collapsedHeight()) - dp(8)
             arrange(up = details.measuredHeight > spaceBelow)
         }
         details.visibility = if (expand) View.VISIBLE else View.GONE
@@ -173,6 +173,9 @@ class WidgetService : Service() {
         box.removeView(details)
         if (up) box.addView(details, 0) else box.addView(details)
     }
+
+    /** Height of the window without the weather detail (song row + shadow padding). */
+    private fun collapsedHeight(): Int = (root?.height ?: 0) - (if (expanded) details.height else 0)
 
     private fun usableHeight(): Int {
         val metrics = wm.currentWindowMetrics
@@ -228,8 +231,11 @@ class WidgetService : Service() {
 
     private fun remember() {
         // homeY is where the song row's box starts, even when the weather is unfolded above it.
-        homeY = if (expanded && expandUp) params.y + details.height else params.y
+        val rowTop = if (expanded && expandUp) params.y + details.height else params.y
+        homeY = rowTop.coerceIn(0, (usableHeight() - collapsedHeight() - dp(8)).coerceAtLeast(0))
         com.copiloto.app.Prefs(this).widgetPosition = params.x to homeY
+        // Dropped while open: unfold again toward wherever there is room now.
+        if (expanded) setExpanded(true)
     }
 
     private fun snapToEdge() {
