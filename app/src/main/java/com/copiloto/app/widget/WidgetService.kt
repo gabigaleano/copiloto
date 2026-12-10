@@ -137,6 +137,22 @@ class WidgetService : Service() {
      */
     private var dialog: android.app.Dialog? = null
 
+    /**
+     * The system animates a window's position change (the docked tab slid in from the middle of
+     * the screen). Turn that off with the private PRIVATE_FLAG_NO_MOVE_ANIMATION; if the platform
+     * hides it, nothing changes.
+     */
+    private fun noMoveAnimation(lp: WindowManager.LayoutParams) {
+        runCatching {
+            val flag = runCatching {
+                WindowManager.LayoutParams::class.java.getField("PRIVATE_FLAG_NO_MOVE_ANIMATION").getInt(null)
+            }.getOrDefault(0x40)
+            val f = WindowManager.LayoutParams::class.java.getField("privateFlags")
+            f.setInt(lp, f.getInt(lp) or flag)
+            android.util.Log.i("Copiloto", "no-move-animation flag set: $flag")
+        }.onFailure { android.util.Log.w("Copiloto", "no-move-animation unavailable: $it") }
+    }
+
     private fun push() { runCatching { dialog?.window?.attributes = params } }
 
     private fun show() {
@@ -155,6 +171,7 @@ class WidgetService : Service() {
         params = WindowManager.LayoutParams().apply {
             copyFrom(win.attributes)
             format = PixelFormat.TRANSLUCENT   // areas the pill slides away from must clear, not keep old pixels
+            noMoveAnimation(this)
             val saved = com.copiloto.app.Prefs(this@WidgetService).widgetPosition
             x = saved?.first ?: 0   // horizontal position is always re-centered on show
             y = saved?.second ?: (resources.displayMetrics.heightPixels * 0.42).toInt()
@@ -213,12 +230,12 @@ class WidgetService : Service() {
     private var dock = 0
 
     /** Overlay windows don't always grow with WRAP_CONTENT content changes: re-measure explicitly. */
-    private fun relayout() {
+    private fun relayout(onPlaced: (() -> Unit)? = null) {
         val r = root ?: return
         r.post {
             runCatching {
                 r.requestLayout(); push()
-                r.post { fitOnScreen() }
+                r.post { fitOnScreen(); onPlaced?.let { r.post(it) } }
             }
         }
     }
@@ -290,24 +307,35 @@ class WidgetService : Service() {
         }
     }
 
+    /**
+     * Switch between the centered pill and the tab tucked at an edge. The window changes size and
+     * position in the same step, so the content stays invisible until the window is in its new
+     * place, then slides in; otherwise the pill/tab flashes in the middle for a frame.
+     */
     private fun setDock(side: Int) {
-        val wasDocked = dock != 0
-        val wasDockedSide = dock
+        val r = root ?: return
+        val from = dock
+        val switching = side != from
+        if (switching) { r.alpha = 0f; box.animate().cancel(); tab.animate().cancel() }
         dock = side
         if (side != 0) details.visibility = View.GONE
         box.visibility = if (side == 0) View.VISIBLE else View.GONE
         tab.visibility = if (side == 0) View.GONE else View.VISIBLE
-        applyGlass(if (side == 0) 24 else 16)
+        box.translationX = 0f
         params.width = if (side == 0) WindowManager.LayoutParams.MATCH_PARENT else WindowManager.LayoutParams.WRAP_CONTENT
-        if (side == 0) params.x = 0
-        relayout()
-        if (side == 0 && wasDocked) {
-            // slide the pill in from the edge it was tucked into
-            box.translationX = (if (wasDockedSide < 0) -1 else 1) * screenWidth().toFloat()
-            box.animate().translationX(0f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
-        } else if (side != 0) {
-            tab.translationX = side * dp(64).toFloat()
-            tab.animate().translationX(0f).setDuration(220).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+        params.x = when (side) { 0 -> 0; -1 -> -dp(14); else -> screenWidth() }   // fitOnScreen finishes the right edge
+        relayout {
+            if (!switching) return@relayout
+            val ease = android.view.animation.DecelerateInterpolator(2f)
+            if (side == 0) {
+                if (from != 0) box.translationX = from * screenWidth().toFloat()   // slide in from that edge
+                r.alpha = 1f
+                box.animate().translationX(0f).setDuration(260).setInterpolator(ease).start()
+            } else {
+                tab.translationX = side * dp(64).toFloat()
+                r.alpha = 1f
+                tab.animate().translationX(0f).setDuration(220).setInterpolator(ease).start()
+            }
         }
     }
 
@@ -330,7 +358,7 @@ class WidgetService : Service() {
     private fun tuckTo(side: Int) {
         box.animate().translationX(side * screenWidth().toFloat()).setDuration(180)
             .setInterpolator(android.view.animation.AccelerateInterpolator(1.5f))
-            .withEndAction { box.translationX = 0f; setDock(side); remember() }
+            .withEndAction { setDock(side); remember() }
             .start()
     }
 
